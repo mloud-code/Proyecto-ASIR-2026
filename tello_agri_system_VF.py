@@ -9,15 +9,11 @@ import traceback
 import logging
 from datetime import datetime
 
-# ==============================================================================
-# إعداد مكتشف الأخطاء المعزول (يكتم جميع المكتبات الخارجية ويعرض فحص CastInnova فقط)
-# ==============================================================================
+
 MODO_DEBUG = False
 
-# 1. قفل جميع سجلات المكتبات الخارجية (httpcore, ssl, matplotlib) على مستوى ERROR فقط
 logging.basicConfig(level=logging.ERROR)
 
-# 2. إنشاء مسجل خاص بنظام CastInnova وحده
 logger_castinnova = logging.getLogger("CastInnova")
 logger_castinnova.setLevel(logging.DEBUG if MODO_DEBUG else logging.INFO)
 logger_castinnova.propagate = False
@@ -34,15 +30,14 @@ logger_castinnova.addHandler(consola_handler)
 
 def debug_log(mensaje, nivel="INFO"):
     if nivel == "DEBUG" and MODO_DEBUG:
-        logger_castinnova.debug(f"🔍 [DEBUG] {mensaje}")
+        logger_castinnova.debug(f"[DEBUG] {mensaje}")
     elif nivel == "WARN":
-        logger_castinnova.warning(f"⚠️ [ADVERTENCIA] {mensaje}")
+        logger_castinnova.warning(f"[ADVERTENCIA] {mensaje}")
     elif nivel == "ERROR":
-        logger_castinnova.error(f"❌ [ERROR DETECTADO] {mensaje}")
+        logger_castinnova.error(f"[ERROR DETECTADO] {mensaje}")
     else:
-        logger_castinnova.info(f"✅ [OK] {mensaje}")
+        logger_castinnova.info(f"[OK] {mensaje}")
 
-# 1. التحقق الآمن من المكتبات الأساسية والرسومية
 try:
     from fpdf import FPDF
 except ImportError:
@@ -104,7 +99,6 @@ class CastInnovaDiagnostics:
         extra_data = datos_dispositivo.get("extra", {})
         self.detalles_extra = extra_data if isinstance(extra_data, dict) else {}
         
-        # قراءة التشخيص وخطة الصيانة وقطع الغيار مباشرة من تعريف الجهاز (مستحيل أن تظهر فارغة)
         self.ai_source = "MOTOR DE AUDITORÍA CASTINNOVA (REGLAS DE INGENIERÍA)"
         self.ai_diagnosis_result = str(datos_dispositivo.get("diagnostico_base", "- Equipo verificado correctamente."))
         self.ai_recommended_fix = str(datos_dispositivo.get("plan_mantenimiento", "- Mantener plan de revisión preventiva."))
@@ -147,7 +141,6 @@ class CastInnovaDiagnostics:
             pass
 
     def generar_grafico_nodo(self):
-        """توليد المخططات الهندسية بالاعتماد المباشر على معرف العقدة id_grafico"""
         if not HAS_MATPLOTLIB:
             return None
             
@@ -219,7 +212,7 @@ class CastInnovaDiagnostics:
                 ax1.set_ylabel('Latencia (ms)', fontsize=8)
                 ax1.set_ylim(0, 2.5)
                 
-                metricas_srv = ['CPU Load', 'RAM ECC', 'I/O Disco', 'Sync RAID1']
+                metricas_srv = ['CPU Load', 'Uso RAM', 'I/O Disco', 'Sync RAID1']
                 colores_srv = ['#059669', '#003366', '#059669', '#059669']
                 ax2.bar(metricas_srv, [14, 38, 11, 100], color=colores_srv, width=0.4)
                 ax2.set_title('Métricas Producción Host & RAID 1 (%)', fontsize=8.5, fontweight='bold', color='#059669')
@@ -555,24 +548,24 @@ if __name__ == "__main__":
             "tipo": "Servidor Core Producción", 
             "ip": "192.168.1.10", 
             "mac": "90:1B:0E:5B:31:A1", 
-            "os": "Ubuntu Server 26.04 LTS (Kernel 6.8)",
-            "sec1_titulo": "1. ESTADO DEL CLÚSTER HYPER-V, MATRIZ RAID 1 Y DEMONIOS DE RED (SYSTEMD)",
+            "os": "Ubuntu Server 26.04 LTS",
+            "sec1_titulo": "1. ESTADO DE LA VM HYPER-V, MATRIZ RAID 1 Y DEMONIOS DE RED (SYSTEMD)",
             "sec2_titulo": "2. LATENCIA DE SERVICIOS CORE (DHCP/PXE/NFS) Y CARGA DE PRODUCCIÓN",
             "extra": {
-                "Arquitectura Host": "Clúster Hyper-V (8 vCPU / 16GB RAM)",
+                "Arquitectura Host": "Hyper-V VM-1 (4 GB RAM / Gen 2)",
                 "Matriz de Discos": "mdadm RAID 1 (/dev/md0 Activo [UU])",
                 "Demonios Activos": "isc-dhcp, tftpd-hpa, nfsd, fog-pxe",
-                "Carga y Uptime": "Uptime 142d | Load Avg: 0.22, 0.18",
+                "Carga del Sistema": "Load Avg: 0.22, 0.18 (Estable)",
                 "Enlace Troncal": "2.5GBase-T -> Switch SICSOLINK",
-                "Política Backups": "Snapshots Hyper-V + Réplica Diaria"
+                "Política Backups": "Snapshots Hyper-V + Verificación RAID"
             },
             "diagnostico_base": (
                 "- ALMACENAMIENTO REDUNDANTE: Matriz mdadm RAID 1 (/dev/md0) activa y sincronizada al 100% [UU] sin degradación.\n"
                 "- DEMONIOS DE PRODUCCIÓN: Servicios isc-dhcp-server, tftpd-hpa, nfs-kernel-server (FOG) e IPAM respondiendo en <1.1 ms.\n"
-                "- VIRTUALIZACIÓN Y RED: Clúster Hyper-V con carga baja (Load Avg: 0.22) y troncal 2.5GBase-T operando en Full-Duplex."
+                "- VIRTUALIZACIÓN Y RED: VM-1 en Hyper-V con carga baja (Load Avg: 0.22) y troncal 2.5GBase-T operando en Full-Duplex."
             ),
             "plan_mantenimiento": (
-                "- Mantener política automatizada de snapshots nocturnos, verificación semanal 'mdadm --detail' y rotación de logs."
+                "- Mantener política automatizada de snapshots, verificación semanal 'mdadm --detail' y rotación de logs."
             ),
             "repuestos": []
         }
