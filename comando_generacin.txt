@@ -1,1 +1,0 @@
-pandoc index.md -o index.pdf --template eisvogel --number-sections -M fontfamily=sourcesanspro

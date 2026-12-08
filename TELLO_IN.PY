@@ -1,1 +1,0 @@
-tello_poc_interior_30s.py
