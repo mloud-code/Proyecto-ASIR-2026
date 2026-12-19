@@ -1,0 +1,6 @@
+pymupdf==2.3
+pillow==13.0.0
+google-genai==3.7.0
+fpdf==1.7.2
+qrcode==8.3.1
+matplotlib==3.11.2

@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 __pycache__/
 *.py[cod]
 *.log
@@ -7,3 +7,5 @@ __pycache__/
 *.7z
 .DS_Store
 Thumbs.db
+.vscode/
+*.bak

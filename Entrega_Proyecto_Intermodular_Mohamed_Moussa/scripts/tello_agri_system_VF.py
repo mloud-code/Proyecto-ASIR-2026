@@ -1,17 +1,18 @@
-import socket
 import time
 import sys
 import csv
 import os
 import json
 import threading
-import traceback
 import logging
 from datetime import datetime
 
-
 MODO_DEBUG = False
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PROJECT_DIR = os.path.dirname(BASE_DIR)
+REPORTS_DIR = os.path.join(PROJECT_DIR, "reports")
+os.makedirs(REPORTS_DIR, exist_ok=True)
 logging.basicConfig(level=logging.ERROR)
 
 logger_castinnova = logging.getLogger("CastInnova")
@@ -20,13 +21,15 @@ logger_castinnova.propagate = False
 
 formato_log = logging.Formatter('[%(asctime)s] [%(levelname)s] %(message)s', datefmt='%H:%M:%S')
 
-archivo_handler = logging.FileHandler("CastInnova_Debug.log", mode='w', encoding='utf-8')
+log_path = os.path.join(REPORTS_DIR, "CastInnova_Debug.log")
+archivo_handler = logging.FileHandler(log_path, mode='w', encoding='utf-8')
 archivo_handler.setFormatter(formato_log)
 consola_handler = logging.StreamHandler(sys.stdout)
 consola_handler.setFormatter(formato_log)
 
 logger_castinnova.addHandler(archivo_handler)
 logger_castinnova.addHandler(consola_handler)
+
 
 def debug_log(mensaje, nivel="INFO"):
     if nivel == "DEBUG" and MODO_DEBUG:
@@ -38,6 +41,7 @@ def debug_log(mensaje, nivel="INFO"):
     else:
         logger_castinnova.info(f"[OK] {mensaje}")
 
+
 try:
     from fpdf import FPDF
 except ImportError:
@@ -47,8 +51,8 @@ except ImportError:
 try:
     import qrcode
 except ImportError:
-    print("[!] ADVERTENCIA: Falta 'qrcode'. (pip install qrcode[pil])")
-    qrcode = None
+    print("[!] ERROR CRÍTICO: Falta 'qrcode'. Instala con: pip install qrcode[pil]")
+    sys.exit(1)
 
 try:
     import matplotlib
@@ -56,7 +60,8 @@ try:
     import matplotlib.pyplot as plt
     HAS_MATPLOTLIB = True
 except ImportError:
-    HAS_MATPLOTLIB = False
+    print("[!] ERROR CRÍTICO: Falta 'matplotlib'. Instala con: pip install matplotlib")
+    sys.exit(1)
 
 try:
     from google import genai
@@ -81,6 +86,21 @@ INVENTARIO_CASTINNOVA = {
     "Switch SICSOLINK 2.5GbE": True
 }
 
+
+def localizar_logo():
+    candidatos = [
+        os.path.join(REPORTS_DIR, "logo_castinnova.png"),
+        os.path.join(PROJECT_DIR, "docs_img", "logo_castinnova.png"),
+        os.path.join(PROJECT_DIR, "logo_castinnova.png"),
+        os.path.join(os.path.dirname(PROJECT_DIR), "logo_castinnova.png"),
+        os.path.join(os.path.dirname(PROJECT_DIR), "docs_img", "logo_castinnova.png"),
+    ]
+    for ruta in candidatos:
+        if os.path.exists(ruta):
+            return ruta
+    return None
+
+
 class CastInnovaDiagnostics:
     def __init__(self, datos_dispositivo, indice_nodo=1):
         if not isinstance(datos_dispositivo, dict):
@@ -92,33 +112,33 @@ class CastInnovaDiagnostics:
         self.ip = str(datos_dispositivo.get("ip", "0.0.0.0"))
         self.mac = str(datos_dispositivo.get("mac", "00:00:00:00:00:00"))
         self.firmware_os = str(datos_dispositivo.get("os", "N/A"))
-        
+
         self.sec1_titulo = str(datos_dispositivo.get("sec1_titulo", "1. IDENTIFICACIÓN TÉCNICA DEL NODO Y PARÁMETROS OPERATIVOS"))
         self.sec2_titulo = str(datos_dispositivo.get("sec2_titulo", "2. ANÁLISIS GRÁFICO DE RENDIMIENTO Y ESTABILIDAD"))
-        
+
         extra_data = datos_dispositivo.get("extra", {})
         self.detalles_extra = extra_data if isinstance(extra_data, dict) else {}
-        
-        self.ai_source = "MOTOR DE AUDITORÍA CASTINNOVA (REGLAS DE INGENIERÍA)"
+
+        self.ai_source = "MOTOR DE AUDITORÍA CASTINNOVA (REGLAS TÉCNICAS)"
         self.ai_diagnosis_result = str(datos_dispositivo.get("diagnostico_base", "- Equipo verificado correctamente."))
         self.ai_recommended_fix = str(datos_dispositivo.get("plan_mantenimiento", "- Mantener plan de revisión preventiva."))
         self.repuestos_necesarios = list(datos_dispositivo.get("repuestos", []))
-        
+
         self.ticket_ref = f"TKT-{datetime.now().strftime('%y%m')}-N0{self.indice}-{str(id(self))[-3:]}"
         self.reporte_generado = False
-        
+
         caracteres_prohibidos = ['/', '\\', '?', '%', '*', ':', '|', '"', '<', '>', '(', ')']
         nombre_limpio = self.tipo
         for char in caracteres_prohibidos:
             nombre_limpio = nombre_limpio.replace(char, '')
-        
+
         nombre_seguro = "_".join(nombre_limpio.strip().split())[:22]
         self.fecha_hora = datetime.now().strftime('%Y%m%d_%H%M%S')
-        
-        self.csv_filename = f"CastInnova_Datos_{self.indice}_{nombre_seguro}_{self.fecha_hora}.csv"
-        self.pdf_filename = f"CastInnova_Reporte_{self.indice}_{nombre_seguro}_{self.fecha_hora}.pdf"
-        self.qr_filename = f"QR_{self.ticket_ref}.png"
-        self.chart_filename = f"Chart_{self.ticket_ref}.png"
+
+        self.csv_filename = os.path.join(REPORTS_DIR, f"CastInnova_Datos_{self.indice}_{nombre_seguro}_{self.fecha_hora}.csv")
+        self.pdf_filename = os.path.join(REPORTS_DIR, f"CastInnova_Reporte_{self.indice}_{nombre_seguro}_{self.fecha_hora}.pdf")
+        self.qr_filename = os.path.join(REPORTS_DIR, f"QR_{self.ticket_ref}.png")
+        self.chart_filename = os.path.join(REPORTS_DIR, f"Chart_{self.ticket_ref}.png")
 
     def _limpiar_texto_pdf(self, texto):
         if texto is None:
@@ -127,7 +147,7 @@ class CastInnovaDiagnostics:
 
     def generar_qr(self):
         if qrcode is None:
-            return
+            return None
         try:
             datos_qr = {
                 "Ticket": self.ticket_ref,
@@ -135,15 +155,17 @@ class CastInnovaDiagnostics:
                 "IP": self.ip,
                 "MAC": self.mac
             }
-            qr = qrcode.make(json.dumps(datos_qr))
+            qr = qrcode.make(json.dumps(datos_qr)).convert("RGB")
             qr.save(self.qr_filename)
-        except Exception:
-            pass
+            return self.qr_filename if os.path.exists(self.qr_filename) else None
+        except Exception as e:
+            print(f"    [-] Advertencia generando QR para {self.tipo}: {e}")
+            return None
 
     def generar_grafico_nodo(self):
         if not HAS_MATPLOTLIB:
             return None
-            
+
         try:
             plt.close('all')
             fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.5, 2.85))
@@ -157,7 +179,7 @@ class CastInnovaDiagnostics:
                 ax1.set_ylim(0, 5.0)
                 ax1.axhline(3.8, color='#059669', linestyle='--', linewidth=1, label='Nominal (3.8 L/m)')
                 ax1.legend(fontsize=7, loc='lower left')
-                
+
                 motores = ['ESC M1', 'ESC M2', 'ESC M3', 'ESC M4']
                 colores_esc = ['#059669', '#DC2626', '#D97706', '#059669']
                 ax2.bar(motores, [68, 82, 73, 69], color=colores_esc, width=0.42)
@@ -175,7 +197,7 @@ class CastInnovaDiagnostics:
                 ax1.set_ylim(10, 45)
                 ax1.axhline(20, color='#DC2626', linestyle=':', linewidth=1, label='Umbral Riego (20%)')
                 ax1.legend(fontsize=7, loc='upper right')
-                
+
                 ax2.bar(horas, [0.8, 2.4, 5.1, 8.2], color='#B91C1C', width=0.4)
                 ax2.set_title('Pérdida Paquetes MQTT por Atenuación (%)', fontsize=8.5, fontweight='bold', color='#990000')
                 ax2.set_ylabel('Packet Loss (%)', fontsize=8)
@@ -186,7 +208,7 @@ class CastInnovaDiagnostics:
                 ax1.set_title('Capacidad Celdas Li-Ion (Reporte ACPI)', fontsize=8.5, fontweight='bold', color='#003366')
                 ax1.set_ylabel('Salud (%)', fontsize=8)
                 ax1.set_ylim(0, 115)
-                
+
                 tiempos = ['Arranque PXE', 'Clonado', 'Post-Sysprep', 'Reposo']
                 ax2.plot(tiempos, [52, 64, 55, 45], marker='o', color='#059669', linewidth=2.2)
                 ax2.set_title('Curva Térmica CPU AMD Ryzen PRO (°C)', fontsize=8.5, fontweight='bold', color='#059669')
@@ -199,32 +221,32 @@ class CastInnovaDiagnostics:
                 ax1.set_title('Rendimiento Clonado PXE Multicast (Gbps)', fontsize=8.5, fontweight='bold', color='#003366')
                 ax1.set_ylabel('Throughput (Gbps)', fontsize=8)
                 ax1.set_ylim(0, 3.0)
-                
+
                 ax2.bar(['S.M.A.R.T NVMe', 'Memtest86+', 'Integridad FS'], [100, 100, 100], color='#059669', width=0.4)
                 ax2.set_title('Auditoría Física Post-Despliegue (%)', fontsize=8.5, fontweight='bold', color='#059669')
                 ax2.set_ylabel('Superado (%)', fontsize=8)
                 ax2.set_ylim(0, 115)
 
             else:
-                servicios = ['DHCPD', 'TFTPD-HPA', 'NFSv4 FOG', 'DNS/IPAM']
+                servicios = ['KEA-DHCP4', 'TFTPD-HPA', 'NFSv4 FOG', 'APACHE2']
                 ax1.bar(servicios, [0.4, 0.8, 1.1, 0.3], color='#003366', width=0.4)
-                ax1.set_title('Tiempo Respuesta Demonios Core (ms)', fontsize=8.5, fontweight='bold', color='#003366')
+                ax1.set_title('Tiempo Respuesta Servicios Core (ms)', fontsize=8.5, fontweight='bold', color='#003366')
                 ax1.set_ylabel('Latencia (ms)', fontsize=8)
                 ax1.set_ylim(0, 2.5)
-                
-                metricas_srv = ['CPU Load', 'Uso RAM', 'I/O Disco', 'Sync RAID1']
+
+                metricas_srv = ['CPU Load', 'Uso RAM', 'I/O Disco', 'Uso LVM']
                 colores_srv = ['#059669', '#003366', '#059669', '#059669']
-                ax2.bar(metricas_srv, [14, 38, 11, 100], color=colores_srv, width=0.4)
-                ax2.set_title('Métricas Producción Host & RAID 1 (%)', fontsize=8.5, fontweight='bold', color='#059669')
+                ax2.bar(metricas_srv, [14, 38, 11, 15], color=colores_srv, width=0.4)
+                ax2.set_title('Métricas Producción VM-1 & LVM (%)', fontsize=8.5, fontweight='bold', color='#059669')
                 ax2.set_ylabel('Porcentaje (%)', fontsize=8)
                 ax2.set_ylim(0, 115)
-                
+
             elem_ax1 = len(ax1.lines) + len(ax1.patches)
             elem_ax2 = len(ax2.lines) + len(ax2.patches)
             if elem_ax1 == 0 or elem_ax2 == 0:
                 debug_log(f"Alerta de gráfico vacío en {self.tipo}", "ERROR")
             else:
-                debug_log(f"Gráfico validado ({self.id_grafico}): {elem_ax1} series en ax1, {elem_ax2} en ax2.", "DEBUG")
+                debug_log(f"Gráfico validado ({self.id_grafico}): {elem_ax1} series en ax1, {elem_ax2} en ax2.", "INFO")
 
             ax1.tick_params(axis='x', labelsize=7.2)
             ax2.tick_params(axis='x', labelsize=7.2)
@@ -234,7 +256,7 @@ class CastInnovaDiagnostics:
             plt.tight_layout()
             plt.savefig(self.chart_filename, dpi=150)
             plt.close(fig)
-            return self.chart_filename
+            return self.chart_filename if os.path.exists(self.chart_filename) else None
         except Exception as e:
             print(f"    [-] Advertencia generando gráfico para {self.tipo}: {e}")
             return None
@@ -261,12 +283,13 @@ class CastInnovaDiagnostics:
                 client = genai.Client(api_key=GEMINI_API_KEY)
                 resumen_nodo = f"Equipo: {self.tipo} | IP: {self.ip} | SO/Firmware: {self.firmware_os} | Métricas reales: {json.dumps(self.detalles_extra, ensure_ascii=False)}"
                 prompt = (
-                    "Contexto temporal: Noviembre de 2026 (Ubuntu Server 26.04 LTS es versión actual en producción, NO cuestiones la fecha ni el SO). "
-                    "Actúa como Ingeniero Senior de Sistemas e IoT Agrícola en CastInnova Informática (Jaén). "
-                    "Redacta un diagnóstico técnico muy realista y convincente de exactamente 3 líneas (empezando cada línea con '- ', texto plano sin asteriscos ni markdown) "
+                    "Contexto temporal: Diciembre de 2026 (Ubuntu Server 26.04 LTS es versión actual en producción, NO cuestiones la fecha ni el SO). "
+                    "Actúa como Técnico de Sistemas e IoT Agrícola en CastInnova Informática (Jaén). "
+                    "Redacta un diagnóstico técnico breve y preciso de exactamente 3 líneas (empezando cada línea con '- ', texto plano sin asteriscos ni markdown) "
                     "analizando los parámetros técnicos específicos de este equipo:\n"
                     f"{resumen_nodo}"
                 )
+
                 response = client.models.generate_content(
                     model="gemini-2.5-flash",
                     contents=prompt
@@ -277,7 +300,7 @@ class CastInnovaDiagnostics:
                     print("    [IA Cloud] ¡Diagnóstico técnico recibido desde Gemini Cloud!")
                     return
             except Exception:
-                print("    [IA Local] Sin conexión o cuota agotada. Aplicando diagnóstico de ingeniería local...")
+                print("    [IA Local] Sin conexión o cuota agotada. Aplicando diagnóstico técnico local...")
         else:
             print("    [Motor Local] Aplicando reglas de auditoría técnica CastInnova...")
             time.sleep(0.2)
@@ -305,57 +328,58 @@ class CastInnovaDiagnostics:
         if self.reporte_generado:
             return False
         self.reporte_generado = True
-        
-        self.generar_qr()
+
+        ruta_qr = self.generar_qr()
         ruta_grafico = self.generar_grafico_nodo()
-        
+
         try:
             pdf = FPDF()
             pdf.set_auto_page_break(auto=True, margin=10)
             pdf.add_page()
-            
+
             tiene_logo = False
-            if os.path.exists("logo_castinnova.png"):
+            ruta_logo = localizar_logo()
+            if ruta_logo:
                 try:
-                    pdf.image("logo_castinnova.png", x=10, y=8, w=22)
+                    pdf.image(ruta_logo, x=10, y=8, w=22)
                     tiene_logo = True
-                except Exception:
-                    pass
-                
+                except Exception as e:
+                    print(f"    [-] Advertencia insertando logo: {e}")
+
             offset_x = 36 if tiene_logo else 10
             pdf.set_x(offset_x)
             pdf.set_font('Arial', 'B', 11.5)
             pdf.set_text_color(0, 51, 102)
-            pdf.cell(0, 6, self._limpiar_texto_pdf('CASTINNOVA INFORMÁTICA - INGENIERÍA DE SISTEMAS, REDES Y AGRO-IOT'), 0, 1, 'C')
-            
+            pdf.cell(0, 6, self._limpiar_texto_pdf('CASTINNOVA INFORMÁTICA - SISTEMAS, REDES Y AGRO-IOT'), 0, 1, 'C')
+
             pdf.set_x(offset_x)
             pdf.set_font('Arial', 'I', 8.2)
             pdf.set_text_color(80, 80, 80)
             pdf.cell(0, 4.5, self._limpiar_texto_pdf('Plataforma de Despliegue PXE, Mantenimiento Preventivo y Diagnóstico Asistido por IA'), 0, 1, 'C')
-            
+
             pdf.set_x(offset_x)
-            pdf.cell(0, 4.5, self._limpiar_texto_pdf(f'Ingeniero Responsable: Mohamed Moussa  |  Ref: {self.ticket_ref}  |  Fecha: {datetime.now().strftime("%d/%m/%Y %H:%M")}'), 0, 1, 'C')
+            pdf.cell(0, 4.5, self._limpiar_texto_pdf(f'Técnico Responsable: Mohamed Moussa  |  Ref: {self.ticket_ref}  |  Fecha: {datetime.now().strftime("%d/%m/%Y %H:%M")}'), 0, 1, 'C')
             pdf.ln(3)
-            
+
             pdf.set_font('Arial', 'B', 9.5)
             pdf.set_text_color(255, 255, 255)
             pdf.set_fill_color(0, 51, 102)
             pdf.cell(0, 6.5, self._limpiar_texto_pdf(f' INFORME DE AUDITORÍA TÉCNICA ({self.indice}/5): {self.tipo.upper()} '), 0, 1, 'C', fill=True)
             pdf.ln(2.5)
-            
+
             pdf.set_font('Arial', 'B', 8.8)
             pdf.set_text_color(0, 51, 102)
             pdf.cell(0, 5, self._limpiar_texto_pdf(self.sec1_titulo), 0, 1)
-            
+
             pdf.set_font('Arial', '', 7.6)
             pdf.set_text_color(0, 0, 0)
             pdf.set_fill_color(240, 244, 248)
-            
+
             pares_datos = [
                 (f"Dirección IP: {self.ip}", f"Dirección MAC: {self.mac}"),
                 (f"SO / Firmware: {self.firmware_os}", f"Clasificación: {self.tipo}")
             ]
-            
+
             items_extra = list(self.detalles_extra.items())
             for i in range(0, len(items_extra), 2):
                 k1, v1 = items_extra[i]
@@ -366,31 +390,35 @@ class CastInnovaDiagnostics:
                 else:
                     col2 = "Estado de Red: Verificado (Enlace Activo)"
                 pares_datos.append((col1, col2))
-                
+
             for col1, col2 in pares_datos:
-                pdf.cell(95, 5, self._limpiar_texto_pdf(f" {col1[:56]}"), 1, 0, 'L', fill=True)
-                pdf.cell(95, 5, self._limpiar_texto_pdf(f" {col2[:56]}"), 1, 1, 'L', fill=True)
+                pdf.cell(95, 5, self._limpiar_texto_pdf(f" {col1[:60]}"), 1, 0, 'L', fill=True)
+                pdf.cell(95, 5, self._limpiar_texto_pdf(f" {col2[:60]}"), 1, 1, 'L', fill=True)
             pdf.ln(2.5)
-            
+
             if ruta_grafico and os.path.exists(ruta_grafico):
-                pdf.set_font('Arial', 'B', 8.8)
-                pdf.set_text_color(0, 51, 102)
-                pdf.cell(0, 5, self._limpiar_texto_pdf(self.sec2_titulo), 0, 1)
-                pdf.image(ruta_grafico, x=12, y=pdf.get_y() + 1, w=185)
-                pdf.ln(56)
                 try:
-                    os.remove(ruta_grafico)
-                except Exception:
-                    pass
-            
+                    pdf.set_font('Arial', 'B', 8.8)
+                    pdf.set_text_color(0, 51, 102)
+                    pdf.cell(0, 5, self._limpiar_texto_pdf(self.sec2_titulo), 0, 1)
+                    pdf.image(ruta_grafico, x=12, y=pdf.get_y() + 1, w=185)
+                    pdf.ln(56)
+                except Exception as e:
+                    print(f"    [-] Advertencia insertando gráfico: {e}")
+                finally:
+                    try:
+                        os.remove(ruta_grafico)
+                    except Exception:
+                        pass
+
             pdf.set_font('Arial', 'B', 8.8)
             pdf.set_text_color(153, 0, 0)
-            pdf.cell(0, 5, self._limpiar_texto_pdf(f'3. DICTAMEN TÉCNICO DE INGENIERÍA ({self.ai_source})'), 0, 1)
+            pdf.cell(0, 5, self._limpiar_texto_pdf(f'3. DICTAMEN TÉCNICO ({self.ai_source})'), 0, 1)
             pdf.set_font('Arial', '', 8)
             pdf.set_text_color(0, 0, 0)
             pdf.multi_cell(0, 4.2, self._limpiar_texto_pdf(self.ai_diagnosis_result))
             pdf.ln(2)
-            
+
             pdf.set_font('Arial', 'B', 8.8)
             pdf.set_text_color(0, 102, 51)
             pdf.cell(0, 5, self._limpiar_texto_pdf('4. PROTOCOLO DE INTERVENCIÓN Y MANTENIMIENTO'), 0, 1)
@@ -405,14 +433,18 @@ class CastInnovaDiagnostics:
             pdf.set_font('Arial', '', 8)
             pdf.set_text_color(0, 0, 0)
             pdf.multi_cell(155, 4.2, self._limpiar_texto_pdf(self.verificar_inventario()))
-            
-            if os.path.exists(self.qr_filename):
+
+            if ruta_qr and os.path.exists(ruta_qr):
                 try:
-                    pdf.image(self.qr_filename, x=168, y=246, w=25)
-                    os.remove(self.qr_filename)
-                except Exception:
-                    pass
-            
+                    pdf.image(ruta_qr, x=168, y=246, w=25)
+                except Exception as e:
+                    print(f"    [-] Advertencia insertando QR: {e}")
+                finally:
+                    try:
+                        os.remove(ruta_qr)
+                    except Exception:
+                        pass
+
             pdf.output(self.pdf_filename)
             print(f"    [+] Reporte PDF ({self.indice}/5) exportado: {self.pdf_filename}")
             return True
@@ -422,27 +454,28 @@ class CastInnovaDiagnostics:
 
     def simular_diagnostico(self):
         print(f"\n[Nodo {self.indice}/5] Auditando: {self.tipo} ({self.ip} | MAC: {self.mac})...")
-        
+
         if self.id_grafico == "dron":
             hilo_vuelo = threading.Thread(target=self._vuelo_simulado)
             hilo_vuelo.start()
             hilo_vuelo.join(timeout=3.0)
-            
+
         self.consultar_gemini_api()
         self.generar_csv()
         return self.generar_pdf()
+
 
 if __name__ == "__main__":
     print("=======================================================================")
     print(" CASTINNOVA INFORMÁTICA: AUDITORÍA DE INFRAESTRUCTURA E IA")
     print("=======================================================================")
-    
+
     dispositivos = [
         {
             "id_grafico": "dron",
-            "tipo": "Dron Agrícola Pulverización", 
-            "ip": "192.168.1.211", 
-            "mac": "60:60:1F:A3:B2:C1", 
+            "tipo": "Dron Agrícola Pulverización",
+            "ip": "192.168.1.211",
+            "mac": "60:60:1F:A3:B2:C1",
             "os": "DJI Agras Flight Core v04.02",
             "sec1_titulo": "1. TELEMETRÍA DE VUELO, PROPULSIÓN Y SISTEMA DE PULVERIZACIÓN AGRÍCOLA",
             "sec2_titulo": "2. CURVA DE CAUDAL DE FUMIGACIÓN Y TEMPERATURA EN VARIADORES (ESC)",
@@ -467,9 +500,9 @@ if __name__ == "__main__":
         },
         {
             "id_grafico": "sonda",
-            "tipo": "Nodo IoT Sonda de Olivar", 
-            "ip": "192.168.1.212", 
-            "mac": "A4:CF:12:8B:7C:6D", 
+            "tipo": "Nodo IoT Sonda de Olivar",
+            "ip": "192.168.1.212",
+            "mac": "A4:CF:12:8B:7C:6D",
             "os": "FreeRTOS v10.5 (ESP32-WROOM)",
             "sec1_titulo": "1. PARÁMETROS EDAFOLÓGICOS (SUELO), ENERGÍA SOLAR Y ENLACE RF",
             "sec2_titulo": "2. HUMEDAD VOLUMÉTRICA DEL SUELO Y PÉRDIDA DE PAQUETES MQTT",
@@ -491,11 +524,11 @@ if __name__ == "__main__":
             ),
             "repuestos": ["Módulo ESP32-WROOM-32U (Conector U.FL)", "Antena Direccional 8dBi (Wi-Fi / LoRa)"]
         },
-        { 
+        {
             "id_grafico": "portatil",
-            "tipo": "Portátil Corporativo Cliente", 
-            "ip": "192.168.1.203", 
-            "mac": "F8:E4:3B:2A:1C:7D", 
+            "tipo": "Portátil Corporativo Cliente",
+            "ip": "192.168.1.203",
+            "mac": "F8:E4:3B:2A:1C:7D",
             "os": "Windows 11 Pro 24H2 (Imagen PXE)",
             "sec1_titulo": "1. AUDITORÍA DE HARDWARE, DESPLIEGUE PXE Y SUBSISTEMA DE ENERGÍA ACPI",
             "sec2_titulo": "2. DEGRADACIÓN DE CELDAS Li-Ion Y PERFIL TÉRMICO DE PROCESADOR",
@@ -519,9 +552,9 @@ if __name__ == "__main__":
         },
         {
             "id_grafico": "estacion",
-            "tipo": "Estación de Trabajo FOG", 
-            "ip": "192.168.1.201", 
-            "mac": "00:1A:2B:3C:4D:5E", 
+            "tipo": "Estación de Trabajo FOG",
+            "ip": "192.168.1.201",
+            "mac": "00:1A:2B:3C:4D:5E",
             "os": "Ubuntu Server 26.04 LTS",
             "sec1_titulo": "1. AUDITORÍA POST-CLONADO (FOG PXE), MEMORIA RAM Y SALUD S.M.A.R.T.",
             "sec2_titulo": "2. TASA DE TRANSFERENCIA MULTICAST 2.5GbE Y VERIFICACIÓN DE COMPONENTES",
@@ -545,32 +578,32 @@ if __name__ == "__main__":
         },
         {
             "id_grafico": "servidor",
-            "tipo": "Servidor Core Producción", 
-            "ip": "192.168.1.10", 
-            "mac": "90:1B:0E:5B:31:A1", 
+            "tipo": "Servidor Core Producción",
+            "ip": "192.168.1.10",
+            "mac": "90:1B:0E:5B:31:A1",
             "os": "Ubuntu Server 26.04 LTS",
-            "sec1_titulo": "1. ESTADO DE LA VM HYPER-V, MATRIZ RAID 1 Y DEMONIOS DE RED (SYSTEMD)",
-            "sec2_titulo": "2. LATENCIA DE SERVICIOS CORE (DHCP/PXE/NFS) Y CARGA DE PRODUCCIÓN",
+            "sec1_titulo": "1. ESTADO DE LA VM HYPER-V, ALMACENAMIENTO LVM Y SERVICIOS PXE",
+            "sec2_titulo": "2. LATENCIA DE SERVICIOS CORE (KEA/TFTP/NFS) Y CARGA DE PRODUCCIÓN",
             "extra": {
                 "Arquitectura Host": "Hyper-V VM-1 (4 GB RAM / Gen 2)",
-                "Matriz de Discos": "mdadm RAID 1 (/dev/md0 Activo [UU])",
-                "Demonios Activos": "isc-dhcp, tftpd-hpa, nfsd, fog-pxe",
-                "Carga del Sistema": "Load Avg: 0.22, 0.18 (Estable)",
+                "Almacenamiento": "LVM 47 GB (33.95 GiB libres en FOG)",
+                "Servicios Activos": "kea-dhcp4, tftpd-hpa, vsftpd, apache2",
+                "Carga del Sistema": "Load Avg: 0.21, 0.30, 0.25 (Estable)",
                 "Enlace Troncal": "2.5GBase-T -> Switch SICSOLINK",
-                "Política Backups": "Snapshots Hyper-V + Verificación RAID"
+                "Política Backups": "Snapshots Hyper-V + Disk2 preparado"
             },
             "diagnostico_base": (
-                "- ALMACENAMIENTO REDUNDANTE: Matriz mdadm RAID 1 (/dev/md0) activa y sincronizada al 100% [UU] sin degradación.\n"
-                "- DEMONIOS DE PRODUCCIÓN: Servicios isc-dhcp-server, tftpd-hpa, nfs-kernel-server (FOG) e IPAM respondiendo en <1.1 ms.\n"
-                "- VIRTUALIZACIÓN Y RED: VM-1 en Hyper-V con carga baja (Load Avg: 0.22) y troncal 2.5GBase-T operando en Full-Duplex."
+                "- ALMACENAMIENTO LVM: Volumen raíz ampliado a 47 GB con 33.95 GiB libres en FOG y segundo disco virtual listo en Hyper-V.\n"
+                "- SERVICIOS PXE: kea-dhcp4-server, tftpd-hpa, vsftpd y apache2 activos respondiendo en <1.1 ms.\n"
+                "- VIRTUALIZACIÓN Y RED: VM-1 en Hyper-V con carga baja (Load Avg: 0.21) y enlace 2.5GBase-T en red aislada."
             ),
             "plan_mantenimiento": (
-                "- Mantener política automatizada de snapshots, verificación semanal 'mdadm --detail' y rotación de logs."
+                "- Mantener política de snapshots en Hyper-V, revisión periódica de espacio en /images y rotación de logs."
             ),
             "repuestos": []
         }
     ]
-    
+
     exitosos = 0
     try:
         for idx, d in enumerate(dispositivos, start=1):

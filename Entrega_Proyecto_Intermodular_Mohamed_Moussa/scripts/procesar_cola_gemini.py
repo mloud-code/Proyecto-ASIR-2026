@@ -13,10 +13,11 @@ except ImportError:
 
 
 BASE_DIR = Path(__file__).resolve().parent
-QUEUE_DIR = BASE_DIR / "queue"
-PROCESSED_DIR = BASE_DIR / "processed"
-REPORTS_DIR = BASE_DIR / "reports"
-LOG_FILE = BASE_DIR / "procesar_cola_gemini.log"
+PROJECT_DIR = BASE_DIR.parent if BASE_DIR.name.lower() == "scripts" else BASE_DIR
+QUEUE_DIR = PROJECT_DIR / "queue"
+PROCESSED_DIR = PROJECT_DIR / "processed"
+REPORTS_DIR = PROJECT_DIR / "reports"
+LOG_FILE = PROJECT_DIR / "procesar_cola_gemini.log"
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
 GEMINI_PORT = 443

@@ -11,8 +11,9 @@ TELLO_CMD_PORT = 8889
 TELLO_STATE_PORT = 8890
 
 BASE_DIR = Path(__file__).resolve().parent
-QUEUE_DIR = BASE_DIR / "queue"
-LOG_FILE = BASE_DIR / "tello_udp_test.log"
+PROJECT_DIR = BASE_DIR.parent if BASE_DIR.name.lower() == "scripts" else BASE_DIR
+QUEUE_DIR = PROJECT_DIR / "queue"
+LOG_FILE = PROJECT_DIR / "tello_udp_test.log"
 
 
 def escribir_log(mensaje):
@@ -51,8 +52,6 @@ def enviar_comando(sock, comando, reintentos=2, espera=3.0):
                 if addr[0] != TELLO_IP:
                     continue
                 respuesta = datos.decode("utf-8", errors="replace").strip()
-                if respuesta.lower() == "ok" or respuesta.replace(".", "", 1).isdigit():
-                    return respuesta
                 return respuesta
         except socket.timeout:
             escribir_log(f"Sin respuesta a '{comando}' (intento {intento})")
@@ -93,6 +92,7 @@ def ejecutar_prueba():
     eventos = []
     bateria_pct = None
     telemetria = ""
+    resp_sdk = None
 
     sock_cmd = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock_cmd.bind(("0.0.0.0", 0))
@@ -108,31 +108,36 @@ def ejecutar_prueba():
         resp_sdk = enviar_comando(sock_cmd, "command", reintentos=2, espera=3.0)
         eventos.append({"comando": "command", "respuesta": resp_sdk})
         if resp_sdk is None:
-            escribir_log("No se recibio 'ok' al activar SDK; se cierra la prueba de forma segura")
-            return
+            escribir_log("No se recibio 'ok' al activar SDK; se registra el fallo en cola")
+        else:
+            resp_bat = enviar_comando(sock_cmd, "battery?", reintentos=1, espera=2.5)
+            eventos.append({"comando": "battery?", "respuesta": resp_bat})
+            if resp_bat and resp_bat.isdigit():
+                bateria_pct = int(resp_bat)
 
-        resp_bat = enviar_comando(sock_cmd, "battery?", reintentos=1, espera=2.5)
-        eventos.append({"comando": "battery?", "respuesta": resp_bat})
-        if resp_bat and resp_bat.isdigit():
-            bateria_pct = int(resp_bat)
+            telemetria = leer_telemetria(sock_state, duracion=2.0)
 
-        telemetria = leer_telemetria(sock_state, duracion=2.0)
-
-        # Secuencia corta en interior; se mantiene en rango reducido por flujo optico
-        for mov in ("forward 25", "back 25"):
-            resp_mov = enviar_comando(sock_cmd, mov, reintentos=1, espera=4.0)
-            eventos.append({"comando": mov, "respuesta": resp_mov})
-            time.sleep(1.0)
-
+            if bateria_pct is None or bateria_pct >= 20:
+                resp_to = enviar_comando(sock_cmd, "takeoff", reintentos=1, espera=5.0)
+                eventos.append({"comando": "takeoff", "respuesta": resp_to})
+                if resp_to and resp_to.lower() == "ok":
+                    time.sleep(1.0)
+                    for mov in ("forward 25", "back 25"):
+                        resp_mov = enviar_comando(sock_cmd, mov, reintentos=1, espera=4.0)
+                        eventos.append({"comando": mov, "respuesta": resp_mov})
+                        time.sleep(1.0)
+            else:
+                escribir_log(f"Bateria baja ({bateria_pct}%); se omite el despegue")
     except KeyboardInterrupt:
         escribir_log("Prueba detenida por el usuario; enviando aterrizaje de seguridad")
     finally:
-        try:
-            sock_cmd.settimeout(2.5)
-            sock_cmd.sendto(b"land", (TELLO_IP, TELLO_CMD_PORT))
-            sock_cmd.recvfrom(1024)
-        except OSError:
-            pass
+        if resp_sdk is not None:
+            try:
+                sock_cmd.settimeout(2.5)
+                sock_cmd.sendto(b"land", (TELLO_IP, TELLO_CMD_PORT))
+                sock_cmd.recvfrom(1024)
+            except OSError:
+                pass
         sock_cmd.close()
         sock_state.close()
 

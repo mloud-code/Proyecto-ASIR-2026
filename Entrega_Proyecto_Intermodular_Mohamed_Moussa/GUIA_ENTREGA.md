@@ -15,6 +15,7 @@ En la raíz está directamente la memoria final en PDF (`Proyecto_ASIR_Mohamed_M
 
 ```text
 Entrega_Proyecto_Intermodular_Mohamed_Moussa/
+
 ├── Proyecto_ASIR_Mohamed_Moussa.pdf      # Memoria final en PDF
 ├── memoria_de_proyecto_asir_2026.md      # Memoria original en Markdown
 ├── GUIA_ENTREGA.md                       # Este archivo de guía
