@@ -291,11 +291,11 @@ class CastInnovaDiagnostics:
                 )
 
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=prompt
                 )
                 if response and response.text:
-                    self.ai_source = "AUDITORÍA ASISTIDA POR IA (GEMINI 2.5 FLASH)"
+                    self.ai_source = "AUDITORÍA ASISTIDA POR IA (GEMINI 3.5 FLASH-LITE)"
                     self.ai_diagnosis_result = response.text.strip()
                     print("    [IA Cloud] ¡Diagnóstico técnico recibido desde Gemini Cloud!")
                     return
