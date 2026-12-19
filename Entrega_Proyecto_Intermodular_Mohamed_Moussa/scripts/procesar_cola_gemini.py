@@ -21,7 +21,7 @@ LOG_FILE = PROJECT_DIR / "procesar_cola_gemini.log"
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
 GEMINI_PORT = 443
-MODELO_GEMINI = "gemini-2.5-flash"
+MODELO_GEMINI = "gemini-3.5-flash-lite"
 
 
 def guardar_log(mensaje):

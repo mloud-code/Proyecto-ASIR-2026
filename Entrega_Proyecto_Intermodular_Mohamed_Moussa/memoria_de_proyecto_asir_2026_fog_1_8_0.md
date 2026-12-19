@@ -70,7 +70,7 @@ Una vez en marcha, la plataforma cubre estas tareas:
 - **Asignación de IPs y arranque PXE (Kea DHCP y TFTP en VM-1):** El servidor Ubuntu (`192.168.1.10`) entrega una IP del rango `192.168.1.201` a `192.168.1.210` mediante `kea-dhcp4-server` a los PCs conectados al switch y envía por TFTP el archivo de arranque (`undionly.kkpxe` en BIOS o `ipxe.efi` en UEFI).
 - **Clonación rápida de equipos (FOG Project 1.8.0):** Permite capturar la imagen de un equipo ya configurado y copiarla por red (NFS, FTP y HTTP/HTTPS) a varios ordenadores mediante el enlace de 2.5 Gbps.
 - **Auditoría técnica de 5 nodos (IT y Agro-IoT):** El script `tello_agri_system_VF.py` analiza 5 escenarios (dron agrícola, sonda ESP32 de olivar, portátil de cliente, estación FOG y servidor Linux) y detecta fallos de temperatura, pérdida de paquetes o desgaste de batería.
-- **Diagnóstico con Gemini API, modo local y cola automática:** Envía los datos por HTTPS al modelo **`gemini-2.5-flash`**. Si no hay internet o el portátil está aislado en la red Wi-Fi del DJI Tello (`192.168.10.0/24`), trabaja el **Motor de Auditoría CastInnova** en local, `tello_udp_test.py` guarda los registros en `queue` y `procesar_cola_gemini.py` los procesa en cuanto vuelve internet.
+- **Diagnóstico con Gemini API, modo local y cola automática:** Envía los datos por HTTPS al modelo **`gemini-3.5-flash-lite`**. Si no hay internet o el portátil está aislado en la red Wi-Fi del DJI Tello (`192.168.10.0/24`), trabaja el **Motor de Auditoría CastInnova** en local, `tello_udp_test.py` guarda los registros en `queue` y `procesar_cola_gemini.py` los procesa en cuanto vuelve internet.
 - **Control de stock e informes PDF con código QR:** Comprueba el diccionario `INVENTARIO_CASTINNOVA` para indicar qué piezas hay en el taller (`EN STOCK - Almacén CADE Jaén`) y cuáles hay que pedir (`SOLICITADO A PROVEEDOR MAYORISTA`), e incluye un código QR en cada PDF.
 
 ## Evaluación de diversas soluciones alternativas.
@@ -108,7 +108,7 @@ La infraestructura está organizada en cuatro bloques para separar la red de pru
 
 ![Esquema Técnico de Arquitectura](docs_img/Esquema_Proyecto_Mohamed_Moussa_1.png)
 
-*Nota sobre el esquema:* El diagrama refleja el diseño inicial del laboratorio (`mdadm RAID 1`, `VM-2` planificada y `gemini-2.5-flash`). En el montaje final, `/images` y el sistema van sobre **LVM** (47 GB) con `VM1-CI-SRV-PXE01-Disk2.vhdx` listo para ampliación o `RAID 1`, `VM-2` sigue sin desplegar, el modelo pasa por el desvío actual hacia `gemini-3.5-flash-lite` y el DJI Tello ronda los 87 g con protectores.
+*Nota sobre el esquema:* El diagrama refleja el diseño inicial del laboratorio (`mdadm RAID 1`, `VM-2` planificada y `gemini-2.5-flash`). En el montaje final, `/images` y el sistema van sobre **LVM** (47 GB) con `VM1-CI-SRV-PXE01-Disk2.vhdx` listo para ampliación o `RAID 1`, `VM-2` sigue sin desplegar, el código utiliza directamente `gemini-3.5-flash-lite` y el DJI Tello ronda los 87 g con protectores.
 
 El primer bloque es el portátil **Lenovo ThinkPad T14s** con Windows 11 Pro e **Hyper-V**. Dentro funciona la máquina virtual **VM-1** (`VM1-CI-SRV-PXE01`, `Ubuntu Server 26.04 LTS`, IP `192.168.1.10`) con **FOG Project 1.8.0**, `kea-dhcp4-server`, `tftpd-hpa`, `vsftpd`, `apache2` y almacenamiento `LVM`. Durante la fase de instalación y validación web desde el host, se mantuvo temporalmente un segundo adaptador (`eth1` sobre `Default Switch`, IP DHCP `172.21.90.63`) para descargar paquetes y acceder al panel `https://172.21.90.63/fog/management/`, quedando `eth0` (`192.168.1.10`) dedicada exclusivamente a `vSwitch-PXE-Aislado` al conectar clientes físicos mediante el adaptador `Realtek USB 2.5GbE`. En el esquema dejé previstas dos direcciones extra de gestión (`192.168.1.11` para una futura `VM-2` de monitorización y `192.168.1.20` como reserva del host), pero en el montaje actual todo el control corre directamente desde Windows 11 usando la interfaz del adaptador USB-C (`192.168.1.100`) para ahorrar RAM.
 
@@ -116,7 +116,7 @@ El segundo bloque es la red física aislada a 2.5 Gbps: el adaptador **AISENS A1
 
 El tercer bloque son los equipos auditados: los ordenadores por cable en el switch (`192.168.1.201` a `.203`) y los dos perfiles Agro-IoT simulados en el plan de red (`192.168.1.211` y `.212`). Aparte, para las pruebas físicas por Wi-Fi con el dron DJI Tello se usa su subred de fábrica (`192.168.10.0/24`, IP del dron `192.168.10.1`).
 
-El cuarto bloque es la conexión HTTPS (puerto `443`) con **Google Gemini API (`gemini-2.5-flash`)** cuando el portátil tiene acceso a internet.
+El cuarto bloque es la conexión HTTPS (puerto `443`) con **Google Gemini API (`gemini-3.5-flash-lite`)** cuando el portátil tiene acceso a internet.
 
 \newpage
 
@@ -151,7 +151,7 @@ Reservar `.10` a `.100` para infraestructura, `.201` a `.210` para DHCP dinámic
 | **UDP** | `8889` | Script Python (PC) | Dron (`192.168.10.1`) | Envío de órdenes al DJI Tello |
 | **UDP** | `8890` | Dron (`192.168.10.1`) | Script Python (PC) | Recepción de telemetría y estado del Tello |
 | **TCP** | `1883` | Sonda ESP32 | Gestión / Broker | Envío de lecturas por MQTT (perfil simulado) |
-| **TCP** | `443` | Script Python | Google Gemini | Consulta HTTPS a `gemini-2.5-flash` |
+| **TCP** | `443` | Script Python | Google Gemini | Consulta HTTPS a `gemini-3.5-flash-lite` |
 
 \newpage
 
@@ -214,7 +214,7 @@ Todos los programas y sistemas utilizados vienen con el portátil o son herramie
 - **Sistema Operativo Servidor (Ubuntu Server 26.04 LTS):** **0,00 EUR** *(Software libre GPL).*
 - **Plataforma de Clonación PXE (FOG Project 1.8.0):** **0,00 EUR** *(Software libre Open Source).*
 - **Herramientas de Desarrollo (Python 3, VS Code, Git, Pandoc, MiKTeX):** **0,00 EUR** *(Gratuitas).*
-- **Motor de Inteligencia Artificial (Google Gemini API `gemini-2.5-flash`):** **0,00 EUR** *(API libre de Google).*
+- **Motor de Inteligencia Artificial (Google Gemini API `gemini-3.5-flash-lite`):** **0,00 EUR** *(API libre de Google).*
 - **Subtotal Software:** **0,00 EUR**
 
 \newpage
@@ -279,7 +279,7 @@ Cuando pruebo el DJI Tello en una habitación, conecto el portátil a su Wi-Fi (
 
 1. Durante la prueba sin internet, el script `tello_udp_test.py` envía las órdenes UDP al dron (`192.168.10.1:8889`), espera confirmación `ok` y guarda el registro completo de la sesión en la carpeta `queue`.
 2. Al terminar el vuelo, desactivo la regla de firewall y el portátil vuelve a tener conexión a internet.
-3. Una tarea programada en **Windows Task Scheduler** ejecuta cada 2 minutos el script `procesar_cola_gemini.py` en segundo plano con `pythonw.exe`. Si encuentra archivos en `queue` y comprueba acceso TCP al puerto `443` de `generativelanguage.googleapis.com`, envía cada archivo a `gemini-2.5-flash`, guarda el diagnóstico en `reports` y mueve el archivo original a `processed` para no repetirlo.
+3. Una tarea programada en **Windows Task Scheduler** ejecuta cada 2 minutos el script `procesar_cola_gemini.py` en segundo plano con `pythonw.exe`. Si encuentra archivos en `queue` y comprueba acceso TCP al puerto `443` de `generativelanguage.googleapis.com`, envía cada archivo a `gemini-3.5-flash-lite`, guarda el diagnóstico en `reports` y mueve el archivo original a `processed` para no repetirlo.
 
 Desde diciembre de 2026, Google redirige las peticiones de `gemini-2.5-flash` en AI Studio hacia `gemini-3.5-flash-lite`.
 
@@ -480,7 +480,7 @@ En esta imagen se ve el resultado final de los informes PDF generados por la pla
 
 ![Muestra de los Informes generados](docs_img/Muestra_Informes_Auditoría_Diagnóstico.jpg)
 
-Cada archivo PDF generado (formato `CastInnova_Reporte_X_...pdf`) sale en una sola hoja A4 con cinco zonas: cabecera con datos del taller y número de ticket (`Ref: TKT-AAMM-N0X-...`), tabla técnica con IP/MAC y lecturas del nodo, gráfica doble `matplotlib` (150 DPI), diagnóstico técnico junto al plan de mantenimiento (indicando si procede de `GEMINI 2.5 FLASH` o del `MOTOR DE AUDITORÍA CASTINNOVA`), y bloque inferior con el stock de CADE Jaén y el código QR en formato JSON.
+Cada archivo PDF generado (formato `CastInnova_Reporte_X_...pdf`) sale en una sola hoja A4 con cinco zonas: cabecera con datos del taller y número de ticket (`Ref: TKT-AAMM-N0X-...`), tabla técnica con IP/MAC y lecturas del nodo, gráfica doble `matplotlib` (150 DPI), diagnóstico técnico junto al plan de mantenimiento (indicando si procede de `GEMINI 3.5 FLASH-LITE` o del `MOTOR DE AUDITORÍA CASTINNOVA`), y bloque inferior con el stock de CADE Jaén y el código QR en formato JSON.
 
 \newpage
 
@@ -672,7 +672,7 @@ Esta regla aplica únicamente a tráfico IPv4.
 
 **3. Clave de Google Gemini API y tarea programada (Task Scheduler)**
 
-Para usar Gemini 2.5 Flash, se configura la variable de entorno en el sistema (o en la sesión de terminal antes de ejecutar el script):
+Para usar Gemini 3.5 Flash-Lite, se configura la variable de entorno en el sistema (o en la sesión de terminal antes de ejecutar el script):
 
 ```powershell
 # Sesion actual
