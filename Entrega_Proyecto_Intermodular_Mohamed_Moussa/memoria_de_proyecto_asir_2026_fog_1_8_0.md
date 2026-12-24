@@ -15,10 +15,6 @@ numbersections: true
 fontsize: 11pt
 linestretch: 1.25
 geometry: "top=2.3cm, bottom=2.3cm, left=2.2cm, right=2.2cm"
-head-left: "Plataforma de Mantenimiento e IA"
-head-right: " "
-foot-left: "Mohamed Moussa"
-foot-right: "2ASIR B (2026-2027)"
 header-includes:
   - \usepackage{xurl}
   - \usepackage{float}
@@ -35,7 +31,7 @@ En este proyecto he montado una plataforma práctica de mantenimiento informáti
 
 Para evitar comprar servidores dedicados, uso mi portátil **Lenovo ThinkPad T14s** con **Hyper-V** y una máquina virtual con **Ubuntu Server 26.04 LTS** (`VM1-CI-SRV-PXE01`, IP `192.168.1.10`) conectada a un switch físico **SICSOLINK** de 2.5 Gbps totalmente separado de la red del instituto. El script evalúa 5 nodos técnicos (equipos informáticos y perfiles simulados de Agro-IoT), consulta Gemini o aplica reglas locales sin internet, revisa el stock de mi taller (*CastInnova Informática*, CADE Jaén) y genera 5 archivos CSV y 5 informes PDF con gráficas y código QR.
 
-Para las pruebas reales por Wi-Fi con el dron físico **DJI Tello** (`192.168.10.0/24`), he añadido aislamiento con el firewall de Windows, un script de pruebas UDP (`tello_udp_test.py`) que guarda los registros en la carpeta `queue`, y una cola automática (`procesar_cola_gemini.py` con **Task Scheduler**) que los envía a Gemini al recuperar la conexión. Todo el código está en GitHub: [https://github.com/mloud-code/Proyecto-ASIR-2026](https://github.com/mloud-code/Proyecto-ASIR-2026)
+Para las pruebas reales por Wi-Fi con el dron físico **DJI Tello** (`192.168.10.0/24`), he añadido aislamiento con el firewall de Windows, un script de pruebas UDP (`tello_udp_test.py`) y una cola automática (`procesar_cola_gemini.py` con **Task Scheduler**) que envía los registros de `queue` a Gemini al recuperar la conexión. Sobre ese mismo esquema de cola he desarrollado además el módulo de demostración real en patio 360° (`tello_patio_demo.py` y `procesar_cola_AI.py`), que captura vídeo `H.264` y 4 fotografías con **OpenCV** (`UDP 11111`), registra duración del vuelo, alturas `ToF`, batería y temperatura antes y después de aterrizar, y genera un informe PDF de auditoría con gráficas, fotos reales y código QR. Todo el código está en GitHub: [https://github.com/mloud-code/Proyecto-ASIR-2026](https://github.com/mloud-code/Proyecto-ASIR-2026)
 
 \newpage
 
@@ -67,17 +63,17 @@ Para comprobar el rendimiento comparé los mínimos previstos con los resultados
 
 Una vez en marcha, la plataforma cubre estas tareas:
 
-- **Asignación de IPs y arranque PXE (Kea DHCP y TFTP en VM-1):** El servidor Ubuntu (`192.168.1.10`) entrega una IP del rango `192.168.1.201` a `192.168.1.210` mediante `kea-dhcp4-server` a los PCs conectados al switch y envía por TFTP el archivo de arranque (`undionly.kkpxe` en BIOS o `ipxe.efi` en UEFI).
+- **Asignación de IPs y arranque PXE (Kea DHCP y TFTP):** Ubuntu Server (`192.168.1.10`, VM-1) entrega una IP del rango `192.168.1.201` a `192.168.1.210` mediante `kea-dhcp4-server` a los PCs conectados al switch y envía por TFTP el archivo de arranque (`undionly.kkpxe` en BIOS o `ipxe.efi` en UEFI).
 - **Clonación rápida de equipos (FOG Project 1.8.0):** Permite capturar la imagen de un equipo ya configurado y copiarla por red (NFS, FTP y HTTP/HTTPS) a varios ordenadores mediante el enlace de 2.5 Gbps.
 - **Auditoría técnica de 5 nodos (IT y Agro-IoT):** El script `tello_agri_system_VF.py` analiza 5 escenarios (dron agrícola, sonda ESP32 de olivar, portátil de cliente, estación FOG y servidor Linux) y detecta fallos de temperatura, pérdida de paquetes o desgaste de batería.
-- **Diagnóstico con Gemini API, modo local y cola automática:** Envía los datos por HTTPS al modelo **`gemini-3.5-flash-lite`**. Si no hay internet o el portátil está aislado en la red Wi-Fi del DJI Tello (`192.168.10.0/24`), trabaja el **Motor de Auditoría CastInnova** en local, `tello_udp_test.py` guarda los registros en `queue` y `procesar_cola_gemini.py` los procesa en cuanto vuelve internet.
-- **Control de stock e informes PDF con código QR:** Comprueba el diccionario `INVENTARIO_CASTINNOVA` para indicar qué piezas hay en el taller (`EN STOCK - Almacén CADE Jaén`) y cuáles hay que pedir (`SOLICITADO A PROVEEDOR MAYORISTA`), e incluye un código QR en cada PDF.
+- **Diagnóstico con Gemini API, modo local y cola automática:** Envía los datos por HTTPS al modelo **`gemini-3.5-flash-lite`** (con rotación automática a modelos alternativos si hay saturación). Si no hay internet o el portátil está aislado en la red Wi-Fi del DJI Tello (`192.168.10.0/24`), trabaja el **Motor de Auditoría CastInnova** en local; tanto `tello_udp_test.py` como `tello_patio_demo.py` guardan sus registros JSON en `queue`, y `procesar_cola_gemini.py` o `procesar_cola_AI.py` los procesan al recuperar la conexión generando informes Markdown y PDF con gráficas, fotos reales y código QR.
+- **Control de stock e informes PDF con QR:** Revisa `INVENTARIO_CASTINNOVA` para indicar qué piezas hay en el taller (`EN STOCK - Almacén CADE Jaén`) y cuáles pedir (`SOLICITADO A PROVEEDOR MAYORISTA`), e incluye un código QR en cada PDF.
 
 ## Evaluación de diversas soluciones alternativas.
 
 Antes de elegir el montaje definitivo, comparé varias alternativas y descarté las que no encajaban por precio, seguridad o recursos de mi portátil.
 
-Como piloto certificado de drones (A1/A3), descarté usar un dron agrícola real como el *DJI Agras T20* y sensores de suelo industriales en el centro porque tienen un coste muy alto y no es seguro ni viable volar drones pesados dentro de un edificio. Compré únicamente un **DJI Tello** de segunda mano (47,50 EUR) para hacer pruebas reales de conexión UDP y batería, mientras que los datos del dron agrícola y de la sonda de olivar ESP32 se simulan por software en Python sin riesgos ni gasto extra.
+Como piloto certificado de drones (A1/A3), descarté usar un dron agrícola real como el *DJI Agras T20* y sensores de suelo industriales en el centro porque tienen un coste muy alto y no es seguro ni viable volar drones pesados dentro de un edificio. Compré únicamente un **DJI Tello** de segunda mano (47,50 EUR) para hacer pruebas reales de conexión UDP, telemetría (batería, temperatura y altura `ToF`) y captura de vídeo por cámara, mientras que los datos del dron agrícola y de la sonda de olivar ESP32 se simulan por software en Python sin riesgos ni gasto extra.
 
 Para instalar sistemas operativos, descarté ir ordenador por ordenador con una memoria USB porque lleva demasiado tiempo en talleres y aulas; **FOG Project** automatiza la tarea por red. En virtualización elegí **Microsoft Hyper-V** frente a VirtualBox porque viene incluido en Windows 11 Pro, gasta menos RAM y mantuvo estable el adaptador USB-C de 2.5 Gbps. Por último, descarté ejecutar una IA local pesada como *Ollama* porque mi ThinkPad T14s tiene 16 GB de RAM y ya mueve Windows 11 y la máquina virtual; la **API libre de Gemini** con motor local de respaldo evita sobrecargar el portátil.
 
@@ -108,7 +104,7 @@ La infraestructura está organizada en cuatro bloques para separar la red de pru
 
 ![Esquema Técnico de Arquitectura](docs_img/Esquema_Proyecto_Mohamed_Moussa_1.png)
 
-*Nota sobre el esquema:* El diagrama refleja el diseño inicial del laboratorio (`mdadm RAID 1`, `VM-2` planificada y `gemini-2.5-flash`). En el montaje final, `/images` y el sistema van sobre **LVM** (47 GB) con `VM1-CI-SRV-PXE01-Disk2.vhdx` listo para ampliación o `RAID 1`, `VM-2` sigue sin desplegar, el código utiliza directamente `gemini-3.5-flash-lite` y el DJI Tello ronda los 87 g con protectores.
+*Nota sobre el esquema:* El diagrama refleja el diseño inicial del laboratorio (`mdadm RAID 1`, `VM-2` planificada y `gemini-2.5-flash`). En el montaje final, `/images` y el sistema van sobre **LVM** (47 GB) con `VM1-CI-SRV-PXE01-Disk2.vhdx` listo para ampliación o `RAID 1`, `VM-2` sigue sin desplegar, el código utiliza directamente `gemini-3.5-flash-lite`, el DJI Tello ronda los 87 g con protectores y se añadieron `tello_patio_demo.py`, `procesar_cola_AI.py` y el puerto de vídeo `UDP 11111` sobre el mismo flujo `queue` y la subred `192.168.10.0/24`.
 
 El primer bloque es el portátil **Lenovo ThinkPad T14s** con Windows 11 Pro e **Hyper-V**. Dentro funciona la máquina virtual **VM-1** (`VM1-CI-SRV-PXE01`, `Ubuntu Server 26.04 LTS`, IP `192.168.1.10`) con **FOG Project 1.8.0**, `kea-dhcp4-server`, `tftpd-hpa`, `vsftpd`, `apache2` y almacenamiento `LVM`. Durante la fase de instalación y validación web desde el host, se mantuvo temporalmente un segundo adaptador (`eth1` sobre `Default Switch`, IP DHCP `172.21.90.63`) para descargar paquetes y acceder al panel `https://172.21.90.63/fog/management/`, quedando `eth0` (`192.168.1.10`) dedicada exclusivamente a `vSwitch-PXE-Aislado` al conectar clientes físicos mediante el adaptador `Realtek USB 2.5GbE`. En el esquema dejé previstas dos direcciones extra de gestión (`192.168.1.11` para una futura `VM-2` de monitorización y `192.168.1.20` como reserva del host), pero en el montaje actual todo el control corre directamente desde Windows 11 usando la interfaz del adaptador USB-C (`192.168.1.100`) para ahorrar RAM.
 
@@ -122,8 +118,8 @@ El cuarto bloque es la conexión HTTPS (puerto `443`) con **Google Gemini API (`
 
 **Tabla de direccionamiento IP y MAC (Red `192.168.1.0/24` y pruebas Wi-Fi Tello)**
 
-| Equipo / Nodo | Dirección IP | Dirección MAC / Interfaz | Estado y función |
-| :--- | :--- | :--- | :--- |
+| Equipo / Nodo | IP | MAC / Interfaz | Estado y función |
+| :------------------ | :--------------------- | :--------------------------- | :----------------------------- |
 | **Servidor Core (Nodo 5)** | `192.168.1.10` | `90:1B:0E:5B:31:A1` | Activo en VM-1: FOG 1.8.0, Kea DHCP, TFTP, FTP, Apache y LVM (47 GB) |
 | **VM-2 Gestión (Planificada)** | `192.168.1.11` | Hyper-V vSwitch | Reservada en el esquema para futura ampliación |
 | **Reserva Gestión Host** | `192.168.1.20` | Interfaz Gestión | Reservada en el plan IPAM |
@@ -133,7 +129,7 @@ El cuarto bloque es la conexión HTTPS (puerto `443`) con **Google Gemini API (`
 | **Portátil Cliente (Nodo 3)** | `192.168.1.203` | `F8:E4:3B:2A:1C:7D` | Perfil portátil ThinkPad (batería ACPI y CPU) |
 | **Dron Agrícola (Nodo 1)** | `192.168.1.211` | `60:60:1F:A3:B2:C1` | Perfil simulado dron agrícola (bomba y calor ESC) |
 | **Sonda Olivar (Nodo 2)** | `192.168.1.212` | `A4:CF:12:8B:7C:6D` | Perfil simulado sonda ESP32 (humedad y MQTT) |
-| **DJI Tello (Prueba física)** | `192.168.10.1` | Red Wi-Fi `TELLO-XXXXXX` | Pruebas reales por UDP en subred `192.168.10.0/24` |
+| **DJI Tello (Prueba física)** | `192.168.10.1` | Red Wi-Fi `TELLO-632079` | Pruebas reales UDP (órdenes, telemetría y vídeo H.264) en `192.168.10.0/24` |
 
 Reservar `.10` a `.100` para infraestructura, `.201` a `.210` para DHCP dinámico y desde `.211` para nodos IoT evita conflictos de direcciones IP.
 
@@ -141,17 +137,18 @@ Reservar `.10` a `.100` para infraestructura, `.201` a `.210` para DHCP dinámic
 
 **Tabla de puertos de red**
 
-| Protocolo | Puerto | Origen | Destino | Uso |
-| :--- | :--- | :--- | :--- | :--- |
-| **UDP** | `67 / 68` | PCs Cliente | `192.168.1.10` | Servicio `kea-dhcp4-server` (IP en arranque PXE) |
-| **UDP** | `69` | PCs Cliente | `192.168.1.10` | Servicio `tftpd-hpa` (Descarga de `undionly.kkpxe` / `ipxe.efi`) |
-| **TCP** | `21` | FOG / Clientes | `192.168.1.10` | Servicio `vsftpd` (Transferencia y gestión de imágenes FOG) |
-| **TCP/UDP** | `2049` | PCs Cliente | `192.168.1.10` | Servicio `nfs-kernel-server` (Volcado de imagen) |
-| **TCP** | `80 / 443` | Navegador | `192.168.1.10` | Panel web HTTPS y arranque HTTP de FOG Project (`apache2`) |
-| **UDP** | `8889` | Script Python (PC) | Dron (`192.168.10.1`) | Envío de órdenes al DJI Tello |
-| **UDP** | `8890` | Dron (`192.168.10.1`) | Script Python (PC) | Recepción de telemetría y estado del Tello |
-| **TCP** | `1883` | Sonda ESP32 | Gestión / Broker | Envío de lecturas por MQTT (perfil simulado) |
-| **TCP** | `443` | Script Python | Google Gemini | Consulta HTTPS a `gemini-3.5-flash-lite` |
+| Proto | Puerto | Origen | Destino | Uso |
+| :---------- | :--------- | :------------------- | :------------------- | :--------------------------------- |
+| **UDP** | `67/68` | PCs Cliente | `192.168.1.10` | `kea-dhcp4-server` (IP en arranque PXE) |
+| **UDP** | `69` | PCs Cliente | `192.168.1.10` | `tftpd-hpa` (`undionly.kkpxe` / `ipxe.efi`) |
+| **TCP** | `21` | FOG / Clientes | `192.168.1.10` | `vsftpd` (gestión de imágenes FOG) |
+| **TCP/UDP** | `2049` | PCs Cliente | `192.168.1.10` | `nfs-kernel-server` (volcado de imagen) |
+| **TCP** | `80/443` | Navegador | `192.168.1.10` | Panel HTTPS y arranque HTTP (`apache2`) |
+| **UDP** | `8889` | PC (Python) | `192.168.10.1` | Envío de órdenes SDK al DJI Tello |
+| **UDP** | `8890` | `192.168.10.1` | PC (Python) | Recepción de telemetría y estado Tello |
+| **UDP** | `11111` | `192.168.10.1` | PC (Python) | Vídeo H.264 con OpenCV (`tello_patio_demo.py`) |
+| **TCP** | `1883` | Sonda ESP32 | Gestión / Broker | Lecturas por MQTT (perfil simulado) |
+| **TCP** | `443` | PC (Python) | Google Gemini | Consulta HTTPS a `gemini-3.5-flash-lite` |
 
 \newpage
 
@@ -161,17 +158,17 @@ Durante el desarrollo consulté la siguiente documentación:
 
 - El esquema de red y la tabla IPAM para mantener las mismas direcciones IP y MAC en Ubuntu Server y en Python.
 - La documentación de Ubuntu Server 26.04 LTS y FOG Project 1.8.0 para configurar **Netplan**, la ampliación de volúmenes **`LVM`** (`lvextend` y `resize2fs`) y el servidor DHCP **`kea-dhcp4-server`** (`/etc/kea/kea-dhcp4.conf` para BIOS y UEFI).
-- El manual **Tello SDK 2.0** (puertos UDP `8889` y `8890`), además de referencias técnicas de sondas agrícolas ESP32, variadores `ESC` y baterías ACPI para construir perfiles de simulación realistas.
-- Las guías de librerías de Python (`google-genai`, `matplotlib`, `fpdf`, `qrcode`) y comandos PowerShell de Windows Firewall, Hyper-V y Task Scheduler.
+- El manual **Tello SDK 2.0** (puertos UDP `8889`, `8890` y `11111`), además de referencias técnicas de sondas agrícolas ESP32, variadores `ESC` y baterías ACPI para construir perfiles de simulación realistas.
+- Las guías de librerías de Python (`google-genai`, `matplotlib`, `fpdf2`, `qrcode`, `pillow` y `opencv-python`) y comandos PowerShell de Windows Firewall, Hyper-V y Task Scheduler.
 
 ## Fases de ejecución.
 
 Organicé las **40 horas** de trabajo en **5 fases** seguidas, revisando cada fase antes de empezar la siguiente:
 
 1. **Fase 1 (6 horas):** Plan de IPs, activación de Hyper-V en Windows 11 Pro, conexión del adaptador AISENS al switch SICSOLINK con cables Cat6a y creación del conmutador virtual aislado.
-2. **Fase 2 (10 horas):** Instalación de Ubuntu Server 26.04 LTS en `VM1-CI-SRV-PXE01` (`192.168.1.10`), ampliación del volumen `LVM` a 47 GB, configuración de Netplan, despliegue de **FOG Project 1.8.0** (resolviendo el límite de memoria dinámica en Hyper-V) y verificación de servicios PXE.
+2. **Fase 2 (10 horas):** Instalación de Ubuntu Server 26.04 LTS en `VM1-CI-SRV-PXE01`, con IP `192.168.1.10`, ampliación del volumen `LVM` a 47 GB, configuración de Netplan, despliegue de **FOG Project 1.8.0** (resolviendo el límite de memoria dinámica en Hyper-V) y verificación de servicios PXE.
 3. **Fase 3 (6 horas):** Pruebas físicas con el DJI Tello, medidas frente a interferencias en 2.4 GHz, creación de la regla de firewall en Windows para `192.168.10.0/24` y definición de los 5 perfiles de auditoría.
-4. **Fase 4 (12 horas):** Programación de `tello_agri_system_VF.py` (Gemini API, motor local, stock, gráficas y PDF/QR), `tello_udp_test.py` y `procesar_cola_gemini.py` con Task Scheduler para `queue`, `processed` y `reports`.
+4. **Fase 4 (12 horas):** Programación de `tello_agri_system_VF.py` (Gemini API, motor local, stock, gráficas y PDF/QR), `tello_udp_test.py`, `procesar_cola_gemini.py` con Task Scheduler, y los scripts de demostración 360° con cámara (`tello_patio_demo.py` y `procesar_cola_AI.py`) sobre la misma cola `queue`, `processed` y `reports`.
 5. **Fase 5 (6 horas):** Batería de pruebas completa, verificación de los CSV y PDFs, subida a GitHub y redacción de esta memoria en Markdown exportada con Pandoc.
 
 \newpage
@@ -181,8 +178,8 @@ Organicé las **40 horas** de trabajo en **5 fases** seguidas, revisando cada fa
 | **Fase 1: Red y Hyper-V** | Tabla IPAM, switch 2.5G y `vSwitch` en USB-C | 6 h | Red física `192.168.1.0/24` aislada |
 | **Fase 2: Servidor PXE** | VM-1 Ubuntu, Netplan, `LVM` (47 GB) y FOG 1.8.0 | 10 h | Servidor PXE y panel HTTPS operativos |
 | **Fase 3: Dron y Firewall** | Pruebas físicas Tello UDP y regla `192.168.10.0/24` | 6 h | Pruebas físicas documentadas y 5 perfiles definidos |
-| **Fase 4: Python, IA y Cola** | Scripts de auditoría, prueba UDP y cola Gemini | 12 h | Generación de informes y cola automática funcionando |
-| **Fase 5: Pruebas y Memoria** | Test final, capturas, GitHub y PDF de memoria | 6 h | 5 reportes PDF validados y memoria terminada |
+| **Fase 4: Python, IA y Cola** | Auditoría 5 nodos, demo 360° con vídeo y cola IA | 12 h | Informes PDF/QR y cola resiliente funcionando |
+| **Fase 5: Pruebas y Memoria** | Test final, capturas, GitHub y PDF de memoria | 6 h | 5 reportes PDF + informe 360° validados y memoria terminada |
 | **TOTAL PROYECTO** | **Trabajo completo** | **40 h** | **Plataforma probada y documentada** |
 
 \newpage
@@ -236,15 +233,15 @@ En un taller, instalar y revisar manualmente 15 equipos suele llevar unas 15 hor
 
 Durante todo el trabajo he aplicado medidas concretas de calidad de código, seguridad de red y seguridad física:
 
-- **Calidad y control de errores en Python:** `tello_agri_system_VF.py` comprueba al principio si están instaladas las librerías (`fpdf`, `matplotlib`, `qrcode`, `google-genai`) y muestra qué comando `pip install` falta si hay error. También fija `logging.basicConfig(level=logging.ERROR)` para que `CastInnova_Debug.log` no se llene de avisos de otras librerías y limpia caracteres inválidos (`/\?%*:|"<>()`) antes de guardar cada PDF.
-- **Seguridad en redes y gestión de claves:** La red PXE funciona aislada en el switch físico SICSOLINK. El panel web de FOG 1.8.0 opera sobre HTTPS con certificado propio, y las credenciales iniciales (`fog` / `password`) deben cambiarse tras el primer acceso. En las pruebas Wi-Fi del DJI Tello se activa una regla de firewall en Windows que bloquea tráfico saliente externo fuera de `192.168.10.0/24` (respetando loopback y broadcast DHCP) y se desactiva la reconexión automática a otras redes Wi-Fi. La clave `GEMINI_API_KEY` nunca se escribe en el código fuente; se lee desde el sistema con `os.environ.get("GEMINI_API_KEY", "")`.
-- **Seguridad física y almacenamiento:** El DJI Tello vuela siempre con protectores de hélices y envío automático de `land` en el bloque `finally` ante cualquier fallo o parada con `Ctrl + C`. En el servidor FOG, el volumen raíz `LVM` (47 GB) ofrece margen suficiente para imágenes y cuenta con un segundo disco virtual (`Disk2`) conectado en Hyper-V para copias o futuro espejo `RAID 1`; además, el script avisa cuando un variador `ESC` supera 75 °C.
+- **Calidad y control de errores en Python:** `tello_agri_system_VF.py` comprueba al principio si están instaladas las librerías (`fpdf`, `matplotlib`, `qrcode`, `google-genai`) y muestra qué comando `pip install` falta si hay error. También fija `logging.basicConfig(level=logging.ERROR)` para que `CastInnova_Debug.log` no se llene de avisos de otras librerías y limpia caracteres inválidos (`/\?%*:|"<>()`) antes de guardar cada PDF. En `procesar_cola_AI.py`, las llamadas a Gemini usan límite de tiempo por hilo, rotación de modelos ante errores transitorios y modo de contingencia local sin borrar el archivo pendiente de `queue`.
+- **Seguridad en redes y gestión de claves:** La red PXE funciona aislada en el switch físico SICSOLINK. El panel web de FOG 1.8.0 opera sobre HTTPS con certificado propio, y las credenciales iniciales (`fog` / `password`) deben cambiarse tras el primer acceso. En las pruebas Wi-Fi del DJI Tello se activa una regla de firewall en Windows que bloquea tráfico saliente externo fuera de `192.168.10.0/24` (respetando loopback y broadcast DHCP) y se desactiva la reconexión automática a otras redes Wi-Fi. La clave `GEMINI_API_KEY` nunca se escribe en el código fuente ni se sube a GitHub; se lee desde variables de entorno o desde un archivo `.env` local excluido del repositorio.
+- **Seguridad física y almacenamiento:** El DJI Tello vuela siempre con protectores de hélices y envío automático de `land` y `streamoff` en el bloque `finally` ante cualquier fallo o parada con `Ctrl + C`. Además, `tello_patio_demo.py` bloquea el despegue por seguridad si la batería está por debajo del 25% o si la temperatura inicial alcanza los 70 °C (emitiendo aviso preventivo desde 60 °C). En el servidor FOG, el volumen raíz `LVM` (47 GB) ofrece margen suficiente para imágenes y cuenta con un segundo disco virtual (`Disk2`) conectado en Hyper-V para copias o futuro espejo `RAID 1`; en los perfiles simulados, el script avisa cuando un variador `ESC` supera 75 °C.
 
 | Riesgo | Nivel | Medida aplicada |
 | :--- | :--- | :--- |
 | **Conflicto DHCP con la red del aula** | Muy Alto | Switch físico separado y `vSwitch` unido solo al USB-C. |
 | **Interferencias 2.4 GHz o cambio de Wi-Fi** | Alto | Apagar Bluetooth/Wi-Fi cercano, quitar auto-conexión y bloquear salidas fuera de `192.168.10.0/24`. |
-| **Subir la clave API a GitHub por error** | Alto | Leer la clave solo desde la variable de entorno `GEMINI_API_KEY`. |
+| **Subir la clave API a GitHub por error** | Alto | Leer `GEMINI_API_KEY` desde variable de entorno o `.env` local excluido de GitHub. |
 | **Acceso no autorizado al panel FOG** | Medio | Panel en red aislada sobre HTTPS y cambio obligatorio de la contraseña por defecto (`fog` / `password`). |
 | **Sin internet durante pruebas o aislamiento** | Medio | Motor Local de respaldo y cola automática en `queue` al volver internet. |
 | **Gráfica vacía en un PDF** | Medio | Comprobación automática de que `ax1` y `ax2` tengan datos (`>= 1` serie por eje). |
@@ -254,8 +251,8 @@ Durante todo el trabajo he aplicado medidas concretas de calidad de código, seg
 
 El proyecto tiene en cuenta las siguientes leyes y estándares técnicos vigentes en España y la Unión Europea:
 
-- **Normativa de Drones AESA / EASA (Reglamento de Ejecución UE 2019/947 y Real Decreto 517/2024):** Tengo el certificado oficial de piloto a distancia en categoría abierta (**A1/A3**) emitido por AESA con ID **`ESP-RP-000000159964`** (válido hasta el 04/09/2031, CSV: `AESASGEEPGEE0000M25G97VCCG8KDA`). La normativa de drones (Real Decreto 517/2024 y Reglamento UE 2019/945) deja fuera los vuelos en espacios interiores cerrados. Aun así, por seguridad y precio, no meto un dron agrícola pesado en el centro; para pruebas en sala uso el DJI Tello (80 g, unos 87 g con protectores) y el escenario agrícola (*DJI Agras T20*) va simulado en el script.
-- **Protección de Datos (RGPD UE 2016/679 y Ley Orgánica 3/2018, LOPDGDD):** El sistema no graba imágenes de personas ni guarda nombres, DNI ni datos personales. Los archivos CSV, PDF y las consultas a Gemini contienen solo datos técnicos de máquinas (IPs de laboratorio, direcciones MAC, temperaturas y estado del hardware).
+- **Normativa de Drones AESA / EASA (Reglamento de Ejecución UE 2019/947 y Real Decreto 517/2024):** Tengo el certificado oficial de piloto a distancia en categoría abierta (**A1/A3**) emitido por AESA con ID **`ESP-RP-000000159964`** (válido hasta el 04/09/2031, CSV: `AESASGEEPGEE0000M25G97VCCG8KDA`). Esta licencia cubre solo la categoría abierta; volar un dron pesado de pulverización agrícola (*DJI Agras T20*) entra en categoría específica y exige permisos y formación extra. Además, el Real Decreto 517/2024 y el Reglamento UE 2019/945 dejan fuera los vuelos en interiores cerrados. Por normativa, seguridad y precio, uso el DJI Tello (80 g, unos 87 g con protectores) para pruebas controladas y simulo la parte agrícola en Python.
+- **Protección de Datos (RGPD UE 2016/679 y Ley Orgánica 3/2018, LOPDGDD):** El sistema no guarda nombres, DNI ni datos personales, y las capturas fotográficas de prueba tomadas con el DJI Tello en el patio se realizan sin personas en el encuadre (solo entorno físico de prueba para verificar el enlace de vídeo). Además, esas fotos permanecen en disco local y no se envían a la nube: los archivos CSV, JSON y las consultas a Gemini contienen únicamente datos técnicos de máquinas (IPs de laboratorio, direcciones MAC, temperaturas, batería, alturas `ToF` y estado del hardware).
 - **Estándar técnico de cableado (IEEE 802.3bz - 2.5GBASE-T):** Las conexiones entre el adaptador AISENS, el switch SICSOLINK y los equipos cliente siguen este estándar usando cables **UTP Cat6 y Cat6a** para mantener los 2.5 Gbps.
 
 \newpage
@@ -264,7 +261,7 @@ El proyecto tiene en cuenta las siguientes leyes y estándares técnicos vigente
 
 ## Elaboración de la documentación técnica.
 
-El trabajo técnico se divide en tres partes: el servidor PXE en Hyper-V, el aislamiento de red y cola automática para pruebas con el DJI Tello, y el motor de informes `tello_agri_system_VF.py`.
+El trabajo técnico se divide en tres partes: el servidor PXE en Hyper-V, las pruebas reales con el DJI Tello y su cola de análisis (`tello_udp_test.py`, `procesar_cola_gemini.py`, `tello_patio_demo.py` y `procesar_cola_AI.py`), y el motor de auditoría de 5 nodos (`tello_agri_system_VF.py`).
 
 **1. Red en Hyper-V y Servidor Core (`VM1-CI-SRV-PXE01`)**
 
@@ -273,13 +270,13 @@ En mi portátil Lenovo ThinkPad T14s (Windows 11 Pro) creé el conmutador virtua
 - Almacenamiento sobre **`LVM`** (`/dev/mapper/ubuntu--vg-ubuntu--lv`) ampliado en caliente de 23,47 GiB a 46,95 GiB (47G totales, 38G disponibles) mediante `lvextend` y `resize2fs`, más un segundo disco virtual (`VM1-CI-SRV-PXE01-Disk2.vhdx`) conectado en Hyper-V para futura ampliación o `RAID 1`.
 - Servicios de **FOG Project 1.8.0**: `kea-dhcp4-server` (`/etc/kea/kea-dhcp4.conf`, rango `.201` a `.210`), `tftpd-hpa` (arranque por red en puerto `69`), `vsftpd` (transferencia de imágenes), `apache2` (panel web HTTPS en puerto `443` y arranque HTTP en puerto `80`) y `nfs-kernel-server`.
 
-**2. Aislamiento del DJI Tello y envío automático al volver internet (`tello_udp_test.py` y `procesar_cola_gemini.py`)**
+**2. Pruebas reales con DJI Tello, aislamiento de red y cola de informes (`tello_udp_test.py`, `procesar_cola_gemini.py`, `tello_patio_demo.py` y `procesar_cola_AI.py`)**
 
-Cuando pruebo el DJI Tello en una habitación, conecto el portátil a su Wi-Fi (`192.168.10.0/24`) y activo la regla de firewall en Windows para bloquear cualquier tráfico saliente externo. Como el equipo queda sin internet mientras dura la prueba, organicé el flujo en tres carpetas dentro de `Risala_Al_Mansoura`:
+Cuando pruebo el DJI Tello, conecto el portátil a su Wi-Fi (`192.168.10.0/24`) y activo la regla de firewall en Windows para bloquear cualquier tráfico saliente externo. Como el equipo queda sin internet mientras dura el vuelo, organicé el flujo en tres carpetas (`queue`, `processed` y `reports`):
 
-1. Durante la prueba sin internet, el script `tello_udp_test.py` envía las órdenes UDP al dron (`192.168.10.1:8889`), espera confirmación `ok` y guarda el registro completo de la sesión en la carpeta `queue`.
-2. Al terminar el vuelo, desactivo la regla de firewall y el portátil vuelve a tener conexión a internet.
-3. Una tarea programada en **Windows Task Scheduler** ejecuta cada 2 minutos el script `procesar_cola_gemini.py` en segundo plano con `pythonw.exe`. Si encuentra archivos en `queue` y comprueba acceso TCP al puerto `443` de `generativelanguage.googleapis.com`, envía cada archivo a `gemini-3.5-flash-lite`, guarda el diagnóstico en `reports` y mueve el archivo original a `processed` para no repetirlo.
+1. **Prueba básica UDP y cola automática (`tello_udp_test.py` y `procesar_cola_gemini.py`):** Durante la prueba inicial sin internet, `tello_udp_test.py` envía las órdenes UDP al dron (`192.168.10.1:8889`), espera confirmación `ok` y guarda el registro de la sesión en `queue`. Al desactivar el firewall y recuperar internet, una tarea programada en **Windows Task Scheduler** ejecuta cada 2 minutos `procesar_cola_gemini.py` en segundo plano con `pythonw.exe`, envía el registro a `gemini-3.5-flash-lite`, guarda el informe Markdown en `reports` y mueve el original a `processed`.
+2. **Demostración real en patio 360° con cámara (`tello_patio_demo.py`):** Para la demostración práctica final añadí un script que ejecuta un vuelo controlado completo sobre entorno virtual Python (`.venv-cv`): entra en modo SDK (`command`), valida antes de despegar batería mínima (`>= 25%`) y temperatura máxima (`< 70 °C`) con respaldo en telemetría `UDP 8890`, activa el vídeo `H.264` (`streamon` por `UDP 11111` leído con **OpenCV**), despega (`takeoff`), asciende `+80 cm` (`up 80`), realiza 4 giros horarios de 90° (`cw 90`) capturando 4 fotografías reales (`cara_1_0deg.jpg` a `cara_4_270deg.jpg`) y la altura `ToF` de cada cara, aterriza (`land`), mide la duración real del vuelo junto con la batería y la temperatura tras aterrizar, cierra el vídeo (`streamoff`) y guarda el JSON estructurado en `queue`.
+3. **Procesador resiliente con informe PDF empresarial (`procesar_cola_AI.py`):** Lee los JSON de `queue`, comprueba conectividad al puerto `443`, rota automáticamente entre modelos Gemini (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite` y `gemini-3.8-flash`) con límite de tiempo y reintentos, y si falla la red genera un informe de contingencia local dejando el JSON intacto en `queue` para reprocesarlo después. Cada sesión genera un archivo `.md` y un informe PDF A4 de una sola página con tabla técnica `5x2`, gráfica de 3 paneles (*Alturas ToF 360°*, *Batería Inicial vs Aterrizaje* y *Temperatura Máx. Inicial vs Aterrizaje*), dictamen técnico y acciones preventivas redactadas en español sin inventar métricas no expuestas por el SDK (como `ESC`, corriente o sensor `VPS` inferior), tira con las 4 fotografías reales, huella `SHA-256` y código QR multilínea legible sin conexión (con respaldo `Code 39`). Incluye además las opciones `--offline`, `--solo-pdf` y `--listar-modelos`.
 
 Desde diciembre de 2026, Google redirige las peticiones de `gemini-2.5-flash` en AI Studio hacia `gemini-3.5-flash-lite`.
 
@@ -300,7 +297,7 @@ La lógica de generación de informes está dentro de la clase **`CastInnovaDiag
 
 Para distinguir claramente qué se probó en equipos físicos y qué parte usa datos simulados dentro de `tello_agri_system_VF.py`:
 
-- **Pruebas reales en hardware:** Montaje de Hyper-V, servidor Ubuntu 26.04 LTS (`VM1-CI-SRV-PXE01`) con ampliación `LVM` a 47 GB, instalación completa de **FOG Project 1.8.0** con `kea-dhcp4-server`, `tftpd-hpa`, `vsftpd` y `apache2` (panel HTTPS operativo), enlace físico a través del switch SICSOLINK y el adaptador 2.5 Gbps, conexión real por Wi-Fi/UDP al dron DJI Tello (`192.168.10.1`) mediante `tello_udp_test.py`, regla de firewall en Windows, ejecución real del script de informes y pruebas de cola en `queue` hacia Gemini API.
+- **Pruebas reales en hardware:** Montaje de Hyper-V, servidor Ubuntu 26.04 LTS (`VM1-CI-SRV-PXE01`) con ampliación `LVM` a 47 GB, instalación completa de **FOG Project 1.8.0** con `kea-dhcp4-server`, `tftpd-hpa`, `vsftpd` y `apache2` (panel HTTPS operativo), enlace físico a través del switch SICSOLINK y el adaptador 2.5 Gbps, pruebas reales por Wi-Fi/UDP con el dron DJI Tello (`192.168.10.1`) tanto con `tello_udp_test.py` como en vuelo 360° con cámara `UDP 11111` (`tello_patio_demo.py`, 4 fotos reales, lecturas `ToF`, duración, batería y temperatura al aterrizar), regla de firewall en Windows, y procesamiento real de la cola `queue` hacia Gemini API (`procesar_cola_gemini.py` y `procesar_cola_AI.py`).
 - **Perfiles simulados en `tello_agri_system_VF.py` (lista `dispositivos`):** Para demostrar en clase la detección de averías variadas sin romper un equipo real ni comprar sensores o drones agrícolas industriales, los 5 nodos del script cargan escenarios técnicos basados en valores reales de taller y campo (el Nodo 2 de sonda ESP32 es una simulación 100% por software):
   - **Nodo 1 (`192.168.1.211`, Dron Agrícola PoC):** Modela un *DJI Agras T20* con el variador `ESC #2` a 82 °C (límite 75 °C) y atasco del 15% en la `Boquilla #3` (baja de 3.9 L/min a 3.1 L/min).
   - **Nodo 2 (`192.168.1.212`, Sonda de Olivar ESP32):** Simula una sonda de suelo con humedad correcta (24.5% y 1.4 dS/m) pero baja señal (`RSSI -65 dBm`) y 8.2% de pérdida de paquetes MQTT por óxido en el conector `U.FL`.
@@ -317,11 +314,11 @@ Para distinguir claramente qué se probó en equipos físicos y qué parte usa d
 | **Portátil Host** | Lenovo ThinkPad T14s | AMD Ryzen 5 PRO 6650U, 16 GB RAM, SSD NVMe 1 TB, Windows 11 Pro |
 | **Switch de Red** | SICSOLINK G6402BF | 4 puertos RJ45 2.5 Gbps + 2 puertos SFP+ 10 Gbps |
 | **Adaptador de Red** | AISENS A109-0710 | USB-C 3.2 a Ethernet 2.5 Gbps (chip Realtek 2.5GbE) |
-| **Dron de Pruebas** | Ryze / DJI Tello | Peso 80 g (87 g con protectores), Wi-Fi 2.4 GHz, control SDK 2.0 por UDP (8889/8890) |
+| **Dron de Pruebas** | Ryze / DJI Tello | Peso 80 g (87 g con protectores), Wi-Fi 2.4 GHz, SDK 2.0 por UDP (8889/8890) y vídeo H.264 (11111) |
 
 **Fragmento de código fuente (procesamiento automático de la cola hacia Gemini)**
 
-Los scripts completos (`tello_agri_system_VF.py`, `tello_udp_test.py` y `procesar_cola_gemini.py`) se adjuntan en la entrega y en el repositorio de GitHub, y los ficheros de configuración (`Netplan`, `kea-dhcp4.conf`, firewall y `Task Scheduler`) se detallan en el bloque 4. Este fragmento muestra la comprobación de red y el procesamiento de `procesar_cola_gemini.py`:
+Los 5 scripts (`tello_udp_test.py`, `tello_patio_demo.py`, `procesar_cola_AI.py`, `tello_agri_system_VF.py` y `procesar_cola_gemini.py`) se adjuntan en la entrega y en el repositorio de GitHub, y los ficheros de configuración (`Netplan`, `kea-dhcp4.conf`, firewall y `Task Scheduler`) se detallan en el bloque 4. Este fragmento muestra la lógica base de comprobación de red y cola en `procesar_cola_gemini.py` (ampliada después en `procesar_cola_AI.py` con rotación de modelos, contingencia local y generación PDF/QR):
 
 ```python
 def hay_internet(timeout=3):
@@ -358,7 +355,7 @@ def procesar_cola():
 
 ## Grado de cumplimiento de las previsiones de orden y tiempo previstas.
 
-El proyecto se terminó dentro de las **40 horas** previstas siguiendo el orden de las 5 fases. En la red física y Netplan tardé unas 3 horas menos de lo calculado porque ya trabajo habitualmente con equipos y redes. Esas 3 horas las dediqué a resolver el fallo de memoria `OOM` en Hyper-V durante el despliegue de FOG 1.8.0, ajustar las coordenadas de `FPDF` (para que cada informe entrara en una sola hoja A4), afinar el control UDP en `tello_udp_test.py` y preparar la regla de firewall junto con `procesar_cola_gemini.py`.
+El proyecto se terminó dentro de las **40 horas** previstas siguiendo el orden de las 5 fases. En la red física y Netplan tardé unas 3 horas menos de lo calculado porque ya trabajo habitualmente con equipos y redes. Esas 3 horas las dediqué a resolver el fallo de memoria `OOM` en Hyper-V durante el despliegue de FOG 1.8.0, ajustar las coordenadas de `FPDF` (para que cada informe entrara en una sola hoja A4), afinar el control UDP y la captura `OpenCV` en `tello_udp_test.py` y `tello_patio_demo.py`, y preparar la regla de firewall junto con la cola de informes (`procesar_cola_gemini.py` y `procesar_cola_AI.py`).
 
 \newpage
 
@@ -370,6 +367,7 @@ Los controles definidos en la planificación dieron estos resultados:
 - El servidor **FOG Project 1.8.0** quedó validado con `apache2`, `kea-dhcp4`, `tftpd-hpa` y `vsftpd` activos (`active (running)`), con 33.95 GiB libres en el nodo de almacenamiento.
 - El método `generar_grafico_nodo()` validó el número de series dibujadas antes de insertar las imágenes en cada PDF (`[OK] Gráfico validado (servidor): 4 series en ax1, 4 en ax2`).
 - El archivo `CastInnova_Debug.log` quedó limpio de avisos de librerías externas y los 5 CSV se exportaron en `utf-8-sig` para abrirse en Excel con tildes y símbolo `°C`.
+- En `tello_patio_demo.py` y `procesar_cola_AI.py` se validaron en vuelo real la verificación de las 4 fotografías en disco (`4/4`), las medidas post-vuelo (duración, batería y temperatura al aterrizar), la maquetación en una sola página A4 sin solapes y la lectura del código QR multilínea desde un teléfono móvil.
 
 ## Normas de seguridad aplicadas.
 
@@ -378,8 +376,8 @@ Durante las pruebas mantuve estas medidas de seguridad:
 1. Revisar siempre los cables del switch SICSOLINK antes de encender la `VM-1`, confirmando que no había conexión con la red del instituto.
 2. Mantener el panel web de FOG Project 1.8.0 sobre HTTPS y cambiar la contraseña inicial por defecto (`fog` / `password`) tras el primer inicio de sesión.
 3. Activar la regla `Tello_Isolate_Outside_Subnet` únicamente después de conectar al Wi-Fi del DJI Tello y desactivarla al acabar.
-4. Comprobar antes de cada `git push` que la clave `GEMINI_API_KEY` no aparece en ningún archivo del repositorio.
-5. Mantener bloques `try / except / finally` en Python para borrar imágenes temporales al terminar y enviar el comando `land` al dron ante cualquier fallo o parada manual.
+4. Comprobar antes de cada `git push` que ni la clave `GEMINI_API_KEY` ni el archivo `.env` local aparecen en el repositorio.
+5. Mantener bloques `try / except / finally` en Python para borrar archivos temporales y enviar `land` y `streamoff` ante cualquier fallo o parada manual, además de bloquear el despegue en `tello_patio_demo.py` con batería `< 25%` o temperatura `>= 70 °C`.
 
 \newpage
 
@@ -395,7 +393,7 @@ Cuando probé el código de control con el DJI Tello físico dentro de una habit
 
 Al aislar el portátil en la subred `192.168.10.0/24` para proteger la prueba del dron, aparecieron otros dos fallos: al principio, si se crea una regla `Block` sobre `0.0.0.0/0` junto con una regla `Allow` en Windows Firewall, la regla `Block` tiene prioridad y corta también la conexión con el dron (y además bloquear `127.0.0.0/8` o `255.255.255.255` afecta a servicios locales y a DHCP); segundo, mientras el portátil está aislado no tiene internet para consultar a Gemini.
 
-Por último, en la parte de informes en Python, `FPDF` lanzó errores `UnicodeEncodeError` al encontrarse caracteres fuera de `latin-1`, las librerías externas llenaban la consola de avisos y había que prever qué hacer si faltaba internet en clase o en el taller.
+Por último, en los scripts de vídeo e informes en Python aparecieron varios detalles prácticos: `FPDF` lanzó errores `UnicodeEncodeError` con caracteres fuera de `latin-1`; al recibir vídeo `H.264` del Tello por `UDP 11111` con `OpenCV`, FFmpeg llenaba la consola de mensajes de error `[h264 @ ...]` a nivel de C y en ocasiones llegaban paquetes binarios mezclados en `UDP 8889`; además, las peticiones a Gemini podían sufrir saturación temporal (`503`/`429`) y el SDK oficial del Tello no expone datos de `ESC`, corriente ni sensor `VPS` inferior, por lo que había que impedir que el modelo de IA inventara esos valores.
 
 ## Propuesta razonada de soluciones alternativas.
 
@@ -411,11 +409,13 @@ En el firewall de Windows corregí el problema de prioridades usando una única 
 
 En `tello_agri_system_VF.py`, creé `_limpiar_texto_pdf()` usando `.encode('latin-1', 'replace').decode('latin-1')` para evitar los fallos de `FPDF`, silencié las librerías externas con `logging.basicConfig(level=logging.ERROR)` dejando mi propio `logger_castinnova` (`propagate = False`), y preparé `consultar_gemini_api()` con respaldo automático en el **Motor de Auditoría CastInnova** si no hay internet o falta la clave API.
 
+Para el flujo real de patio 360° (`tello_patio_demo.py` y `procesar_cola_AI.py`), añadí un silenciador temporal del descriptor `stderr` (`SilenciadorStderrC`) para limpiar la salida de FFmpeg sin ocultar errores de Python, filtrado de paquetes binarios en `UDP 8889`, respaldo de batería y temperatura mediante la trama `UDP 8890` tanto antes del despegue como tras aterrizar, y lectura del vídeo en un hilo independiente (`CapturadorVideoPatio`). En `procesar_cola_AI.py` incorporé un hilo con `timeout`, rotación automática entre modelos Gemini, reglas estrictas en el prompt (manteniendo la veracidad de los límites del SDK y redactando el dictamen en español técnico), gráficas de 3 paneles con etiquetas protegidas sobre los umbrales de seguridad y un código QR multilínea legible sin internet.
+
 \newpage
 
 ## Descripción de la batería de pruebas que corroboren el buen funcionamiento del sistema.
 
-Para comprobar el sistema completo realicé 7 pruebas diferenciando las pruebas sobre red/hardware físico y las validaciones del motor de informes:
+Para comprobar el sistema completo realicé 8 pruebas diferenciando las pruebas sobre red/hardware físico y las validaciones del motor de informes:
 
 1. **TEST-01 (VM-1 real `VM1-CI-SRV-PXE01` / `192.168.1.10`):** Comprobación de la ampliación `LVM` a 47G, acceso al panel web HTTPS de **FOG Project 1.8.0**, latencia `ping` (0.3 a 1.1 ms) y estado activo (`active (running)`) de `kea-dhcp4`, `tftpd-hpa`, `vsftpd` y `apache2` (puertos `80` y `443`).
 2. **TEST-02 (Red física 2.5G y perfil Nodo 4):** Verificación del enlace 2.5 Gbps en el switch SICSOLINK, arranque PXE en cliente y validación del perfil `Estación de Trabajo FOG` (`192.168.1.201`).
@@ -424,6 +424,7 @@ Para comprobar el sistema completo realicé 7 pruebas diferenciando las pruebas 
 5. **TEST-05 (Perfil simulado Nodo 2, Sonda de Olivar):** Verificación de lectura de humedad (24.5%) y alerta por 8.2% de pérdida de paquetes MQTT (`-65 dBm`).
 6. **TEST-06 (Motor global `tello_agri_system_VF.py`):** Ejecución completa de los 5 nodos verificando el cruce con `INVENTARIO_CASTINNOVA`, las gráficas `ax1/ax2`, los 5 CSV y los 5 PDFs con QR.
 7. **TEST-07 (DJI Tello físico, firewall y cola `queue`):** Conexión Wi-Fi a `192.168.10.1` con `Tello_Isolate_Outside_Subnet` activa, ejecución de `tello_udp_test.py` esperando `ok` y guardando el registro en `queue`, y generación automática del informe en `reports` mediante `procesar_cola_gemini.py` tras desactivar la regla y recuperar internet.
+8. **TEST-08 (Demo real patio 360° con cámara y auditoría PDF IA):** Vuelo completo con `tello_patio_demo.py` sobre `TELLO-632079` (`192.168.10.1`) y procesamiento posterior con `procesar_cola_AI.py` sobre la sesión `tello_patio_20261223_081122.json` (`Ref: TKT-2612-T01-122`), verificando duración de vuelo (`24 s`), consumo real de batería (`58% -> 43%`, `-15%`), evolución térmica (`52~55 °C -> 62~63 °C`, `+8 °C`), alturas `ToF` en las 4 caras (`159, 157, 163, 158 cm`; media `159.2 cm`), `975` fotogramas por `UDP 11111`, `4/4` fotografías guardadas en disco, generación del PDF A4 con 3 gráficas y miniaturas, y lectura del código QR multilínea desde móvil.
 
 | ID Prueba | Elemento probado | Qué se comprobó | Resultado | Estado |
 | :--- | :--- | :--- | :--- | :--- |
@@ -434,10 +435,13 @@ Para comprobar el sistema completo realicé 7 pruebas diferenciando las pruebas 
 | **TEST-05** | Perfil Nodo 2 | Simulación humedad y pérdida MQTT | Suelo 24.5%; alerta `8.2% Packet Loss` | **OK** |
 | **TEST-06** | Script global (5/5) | Gráficas, stock, CSV y 5 PDFs | `5 CSV` y `5 PDF` creados sin errores | **OK** |
 | **TEST-07** | Tello físico + Cola | Firewall, prueba UDP y envío diferido | Aislamiento OK; `queue -> reports` funcional | **OK (con límite óptico interior)** |
+| **TEST-08** | Demo 360° + PDF IA | Vídeo `UDP 11111`, telemetría post-vuelo y PDF/QR | `24 s`, `58%->43%`, `52~55->62~63 °C`, `4/4` fotos, PDF y QR OK | **OK** |
 
-**Evidencia del servidor PXE y despliegue de FOG Project 1.8.0 (TEST-01)**
+\newpage
 
-En las siguientes tres capturas se verifica el funcionamiento real del servidor `VM1-CI-SRV-PXE01` (el resto de capturas del proceso paso a paso y resolución del error `OOM` se recogen en el **Anexo I**):
+**Evidencia del servidor PXE y despliegue de FOG Project 1.8.0 (TEST-01 y TEST-02)**
+
+En las siguientes cuatro capturas se verifica el funcionamiento real del servidor `VM1-CI-SRV-PXE01` (el resto de capturas del proceso paso a paso y resolución del error `OOM` se recogen en el **Anexo I**):
 
 1. Ampliación en caliente del volumen lógico `ubuntu-vg/ubuntu-lv` hasta 47G (38G libres) para almacenar imágenes PXE:
 
@@ -457,11 +461,19 @@ En las siguientes tres capturas se verifica el funcionamiento real del servidor 
 
 \newpage
 
+4. Arranque PXE real de un cliente (`VM2-PXE-Client`) conectado a `vSwitch-PXE-Aislado`, recibiendo IP por DHCP desde `VM1-CI-SRV-PXE01` y cargando el menú iPXE de **FOG Project 1.8.0** (`TEST-02`):
+
+![Arranque PXE real de un cliente cargando el menú de FOG Project 1.8.0](docs_img/fog_10_pxe_boot.png)
+
+\newpage
+
 **Evidencia de ejecución en Visual Studio Code**
 
 En la siguiente captura se ve la ejecución real de `tello_agri_system_VF.py` en **Visual Studio Code**. Arriba aparecen la lectura de `GEMINI_API_KEY` y el diccionario `INVENTARIO_CASTINNOVA`, y en la consola inferior se muestra la auditoría del quinto nodo (`Servidor Core Producción 192.168.1.10`), la validación de las 4 series de gráficas y la creación de los 5 informes PDF:
 
 ![Ejecución real del script en la terminal de VS Code](docs_img/capt_cade_python.png)
+
+En esta ejecución el script trabaja sin clave API usando el motor local de respaldo; los informes de la figura siguiente corresponden a una ejecución posterior conectada a Gemini Cloud.
 
 **Cruce automático con el stock del taller (CADE Jaén)**
 
@@ -489,6 +501,21 @@ Cada archivo PDF generado (formato `CastInnova_Reporte_X_...pdf`) sale en una so
 En la siguiente captura se verifica la regla `Tello_Isolate_Outside_Subnet` (con los tres rangos externos bloqueados), la tarea programada `CastInnova_Cola_Gemini` en estado `Ready` y las carpetas `queue`, `processed` y `reports`:
 
 ![Regla de firewall Tello_Isolate_Outside_Subnet, tarea programada y carpetas de cola](docs_img/tello_firewall_cola.png)
+
+La captura muestra las carpetas de trabajo en la carpeta base del laboratorio (`Risala_Al_Mansoura`) tras finalizar las pruebas, dejando `queue` y `processed` limpios antes de preparar la entrega final.
+
+\newpage
+
+**Evidencia de vuelo real 360° con cámara y auditoría PDF IA (TEST-08)**
+
+En la sesión real `tello_patio_20261223_081122.json` (`Ref: TKT-2612-T01-122`, `SHA-256: 2F4539C550595DAF`), `tello_patio_demo.py` completó el vuelo en patio sin incidencias y `procesar_cola_AI.py` generó el informe PDF A4 junto con su versión Markdown:
+
+- **Enlace y duración:** Red `TELLO-632079` (`192.168.10.1`), secuencia completa en `24 s` (`Fallos: Ninguno`).
+- **Energía y temperatura:** Batería `58% -> 43%` (`-15%`); temperatura `52~55 °C -> 62~63 °C` (`+8 °C`, `Elevada`).
+- **Altimetría `ToF` y vídeo `UDP 11111`:** Media `159.2 cm` (`159, 157, 163, 158 cm`), `975` fotogramas `OpenCV` y `4/4` fotos en disco.
+- **IA y trazabilidad:** Validado con `gemini-3.5-flash-lite` y respaldo `gemini-3.1-flash-lite`, con QR multilínea verificado en móvil.
+
+![Informe técnico de auditoría real en vuelo patio 360° y verificación móvil del QR (TEST-08)](docs_img/tello_patio_360_informe_test08.png){ height=13.2cm }
 
 \newpage
 
@@ -595,8 +622,12 @@ Respuestas durante la instalación:
 En la terminal de PowerShell dentro de la carpeta `Risala_Al_Mansoura`, instalar las dependencias y crear las carpetas de la cola de análisis:
 
 ```powershell
-# Instalar librerias para PDF, graficas, codigos QR e IA de Google
-pip install fpdf matplotlib google-genai "qrcode[pil]" pillow
+# Crear y activar entorno virtual dedicado (recomendado para OpenCV y dependencias)
+python -m venv .venv-cv
+.\.venv-cv\Scripts\Activate.ps1
+
+# Instalar librerias para PDF, graficas, video OpenCV, codigos QR e IA de Google
+pip install fpdf2 matplotlib google-genai "qrcode[pil]" pillow opencv-python
 
 # Crear carpetas para la cola automatica de Gemini
 New-Item -ItemType Directory -Force -Path queue, processed, reports
@@ -650,9 +681,9 @@ En Ubuntu el nombre real del servicio para `systemctl enable` es `isc-kea-dhcp4-
 Antes de volar el DJI Tello por Wi-Fi (`192.168.10.0/24`), se siguen estos pasos para reducir interferencias en 2.4 GHz y evitar saltos de red:
 
 1. Desactivar **Bluetooth** en Windows 11 y desconectar el cable del adaptador **AISENS 2.5G** durante la sesión Wi-Fi.
-2. En **Configuración > Red e internet > Wi-Fi > Administrar redes conocidas**, dejar **Conectar automáticamente** activo solo en `TELLO-XXXXXX` y quitarlo en las demás redes.
+2. En **Configuración > Red e internet > Wi-Fi > Administrar redes conocidas**, dejar **Conectar automáticamente** solo en `TELLO-XXXXXX` (aquí `TELLO-632079`) y quitarlo en el resto.
 3. Apagar el Wi-Fi o zona Wi-Fi de teléfonos cercanos y mantener línea de visión directa lejos de routers y microondas.
-4. Conectar al Wi-Fi `TELLO-XXXXXX` y activar una única regla de firewall en **PowerShell como Administrador** que bloquea direcciones IP externas respetando `127.0.0.0/8`, `192.168.10.0/24` y el broadcast DHCP `255.255.255.255`:
+4. Conectar al Wi-Fi del dron (`TELLO-632079`) y activar una única regla de firewall en **PowerShell como Administrador** que bloquea direcciones IP externas respetando `127.0.0.0/8`, `192.168.10.0/24` y el broadcast DHCP `255.255.255.255`:
 
 ```powershell
 # Crear la regla una sola vez
@@ -684,9 +715,9 @@ $env:GEMINI_API_KEY="tu_clave_aqui"
 )
 ```
 
-Sin clave o sin internet, `tello_agri_system_VF.py` aplica automáticamente el **Motor Local CastInnova**.
+Sin clave o sin internet, `tello_agri_system_VF.py` aplica automáticamente el **Motor Local CastInnova**, y `procesar_cola_AI.py` (que además lee un archivo `.env` local si existe) genera un informe de contingencia local dejando el JSON en `queue` hasta recuperar conexión.
 
-Para programar la revisión automática de la carpeta `queue` cada 2 minutos en segundo plano mediante `procesar_cola_gemini.py` (permitiendo la ejecución también con batería), se ejecuta en PowerShell:
+Para programar la revisión automática de `queue` cada 2 minutos con `procesar_cola_gemini.py` en segundo plano (o con `scripts\procesar_cola_AI.py` usando `$ruta\.venv-cv\Scripts\pythonw.exe` en `-Execute` para generar PDF/QR con el entorno virtual, incluso con batería), se ejecuta en PowerShell:
 
 ```powershell
 $ruta = (Get-Location).Path
@@ -719,14 +750,15 @@ INVENTARIO_CASTINNOVA = {
 **Guía rápida de fallos comunes**
 
 | Problema | Causa habitual | Solución |
-| :--- | :--- | :--- |
+| :------------------- | :------------------ | :------------------------------------- |
 | El PC cliente no recibe IP PXE | Servicio Kea DHCP parado en VM-1 | `sudo systemctl restart kea-dhcp4-server` |
-| Error `TFTP Open Timeout` | Servicio TFTP parado o puerto UDP 69 bloqueado | Comprobar firewall y reiniciar `tftpd-hpa` (`sudo systemctl restart tftpd-hpa`) |
-| Procesos `Killed` al instalar en VM-1 | RAM mínima en Hyper-V (512 MB) | Subir RAM mínima a 4096 MB en Hyper-V |
+| Error `TFTP Open Timeout` | TFTP parado o UDP 69 bloqueado | Revisar firewall y ejecutar `sudo systemctl restart tftpd-hpa` |
+| Procesos `Killed` en VM-1 | RAM mínima en Hyper-V (512 MB) | Subir RAM mínima a 4096 MB en Hyper-V |
 | El dron ignora órdenes o se desvía | Interferencia 2.4 GHz o suelo liso | Apagar Bluetooth/Wi-Fi cercano, esperar `ok` y mejorar luz |
-| Sin internet tras probar el dron | Regla de aislamiento activa | Desactivar `Tello_Isolate_Outside_Subnet` en PowerShell (punto 2) |
-| Python avisa `Falta 'fpdf'` | Librerías no instaladas | `pip install fpdf matplotlib google-genai "qrcode[pil]" pillow` |
-| Sale `[Motor Local]` en consola | Sin Wi-Fi o sin `GEMINI_API_KEY` | Normal; configurar `GEMINI_API_KEY` para usar nube |
+| Sin internet tras probar el dron | Regla de aislamiento activa | Desactivar `Tello_Isolate_Outside_Subnet` (punto 2) |
+| Python avisa `Falta 'fpdf'` u `OpenCV` | `.venv-cv` inactivo o librerías ausentes | Activar `.venv-cv` y reinstalar dependencias (Paso 4) |
+| `tello_patio_demo.py` no despega | Batería `< 25%` o temp. `>= 70 °C` | Cargar batería (`>= 60%` recomendado) o dejar enfriar el dron |
+| Sale `[Motor Local]` o `[FALLBACK]` en consola | Sin Wi-Fi, sin `GEMINI_API_KEY` o API saturada | Normal; al recuperar internet reprocesar `queue` (o usar `--offline` / `--solo-pdf`) |
 
 ## Manual de usuario.
 
@@ -734,13 +766,20 @@ El uso habitual del sistema en el taller sigue este orden:
 
 1. Revisar el switch **SICSOLINK** y comprobar que solo están enchufados el adaptador USB-C del portátil y los ordenadores a clonar (nunca un cable de la red del instituto).
 2. Para clonar un equipo por PXE, encender el PC cliente, pulsar `F12` para elegir arranque **LAN / PXE IPv4** y seleccionar la imagen en el menú de **FOG Project**.
-3. Abrir la terminal en Visual Studio Code dentro de la carpeta del proyecto y lanzar el programa de auditoría (o `python scripts\tello_udp_test.py` cuando se realice una prueba física con el DJI Tello):
+3. Abrir la terminal en Visual Studio Code dentro de la carpeta del proyecto con el entorno `.venv-cv` activo y lanzar el flujo deseado:
 
 ```powershell
+# Auditoria de los 5 nodos (IT y Agro-IoT)
 python scripts\tello_agri_system_VF.py
+
+# Demo real 360 grados con el DJI Tello (conectado al Wi-Fi del dron)
+python scripts\tello_patio_demo.py
+
+# Procesar la cola de sesiones Tello al recuperar internet (MD + PDF con graficas, fotos y QR)
+python scripts\procesar_cola_AI.py
 ```
 
-4. Esperar a que aparezca `=== Auditoría Global Finalizada: 5/5 Reportes Empresariales Generados ===` para recoger los **5 PDF** y los **5 CSV** en la carpeta `reports`. Si antes se hicieron pruebas del dron en modo aislado, al desactivar la regla de firewall los informes de Gemini aparecerán solos en `reports` al ejecutarse la siguiente vuelta de `Task Scheduler`.
+4. En la auditoría de 5 nodos, esperar a que aparezca `=== Auditoría Global Finalizada: 5/5 Reportes Empresariales Generados ===` para recoger los **5 PDF** y los **5 CSV** en `reports`. En las pruebas reales del DJI Tello (`tello_udp_test.py` o `tello_patio_demo.py`), al desactivar la regla de firewall y volver a internet, `procesar_cola_AI.py` (o la tarea programada de `Task Scheduler`) genera el informe en `reports` y mueve el JSON procesado a `processed`.
 
 \newpage
 
@@ -752,15 +791,15 @@ Los objetivos principales del proyecto se han cumplido, dejando documentadas las
 
 - **Red PXE a 2.5 Gbps aislada:** **FOG Project 1.8.0** operativo sobre Ubuntu Server 26.04 LTS en Hyper-V (`192.168.1.10`) con volumen `LVM` ampliado a 47 GB y servicios `kea-dhcp4`, `tftpd-hpa`, `vsftpd` y `apache2` activos sin tocar la red del instituto.
 - **Motor de auditoría para 5 nodos:** `tello_agri_system_VF.py` evalúa los perfiles Agro-IoT e informáticos, valida las gráficas `ax1/ax2`, cruza el stock de CADE Jaén y genera los 5 CSV y 5 PDF con QR.
-- **Gemini API, respaldo local y cola automática:** Consulta segura mediante variable de entorno, motor local de respaldo y procesamiento en `queue` / `processed` / `reports` mediante `tello_udp_test.py` y `procesar_cola_gemini.py`.
-- **Pruebas físicas con DJI Tello:** La espera de `ok` por UDP y la regla de firewall mejoraron la estabilidad del enlace, aunque la precisión exacta de movimiento en una habitación sigue limitada por el flujo óptico, la ausencia de GPS y la banda 2.4 GHz.
+- **Gemini API, respaldo local y cola automática:** Consulta segura mediante variable de entorno o `.env` local, rotación entre modelos Gemini, motor local de respaldo y procesamiento en `queue` / `processed` / `reports` mediante `procesar_cola_gemini.py` y `procesar_cola_AI.py`.
+- **Pruebas físicas con DJI Tello y demo 360°:** La espera de `ok` por UDP, los controles previos de batería y temperatura y la regla de firewall mejoraron la estabilidad del enlace; además, `tello_patio_demo.py` validó en patio la captura real de vídeo y 4 fotos (`UDP 11111`, `OpenCV`) junto con duración, alturas `ToF`, batería y temperatura al aterrizar, aunque la precisión en interiores sigue limitada por el flujo óptico, la ausencia de GPS y la banda 2.4 GHz.
 
 | Bloque | Objetivo inicial | Resultado comprobado | Valoración |
 | :--- | :--- | :--- | :--- |
 | **1. Servidor PXE 2.5G** | Clonar por red sin afectar al DHCP del aula | Switch 2.5G + FOG 1.8.0 (`kea-dhcp4`) aislados y operativos | **Cumplido** |
-| **2. Dron físico y perfiles IoT** | Probar control UDP y auditar perfiles Agro-IoT | Alertas y perfiles OK; control Tello con límite óptico interior | **Cumplido con límite físico en sala** |
+| **2. Dron físico, cámara y perfiles IoT** | Probar control UDP, vídeo real y perfiles Agro-IoT | Vuelo 360° + 4 fotos `OpenCV` + telemetría OK; límite óptico interior | **Cumplido con límite físico en sala** |
 | **3. Nodos IT y Server** | Validar almacenamiento y perfiles de PC/portátil | `LVM 47G` + panel HTTPS verificados y reglas ACPI/CPU OK | **Cumplido** |
-| **4. IA, Cola y PDFs** | Generar CSV, PDF con QR y envío tras aislamiento | `5/5 CSV`, `5/5 PDF` y flujo `queue -> reports` probado | **Cumplido** |
+| **4. IA, Cola y PDFs** | Generar CSV, PDF con QR y envío tras aislamiento | `5/5 CSV/PDF` + informe PDF/QR 360° y flujo `queue -> reports` probado | **Cumplido** |
 
 ## Propuesta de modificaciones o ampliaciones futuras del sistema implementado.
 
@@ -768,7 +807,7 @@ Como evolución del proyecto quedan planteadas las siguientes ampliaciones:
 
 1. **Tolerancia a fallos con `mdadm RAID 1` sobre el segundo disco virtual:** Aprovechar el segundo disco ya conectado en Hyper-V (`VM1-CI-SRV-PXE01-Disk2.vhdx`) para configurar una matriz espejo `mdadm RAID 1` dedicada al directorio `/images` de FOG Project.
 2. **Lectura directa en vivo por red (`SSH`, `WMI` y `MQTT`):** Sustituir los perfiles cargados en `dispositivos` por lecturas en tiempo real: entrar por `SSH` a la `VM-1` para leer `df -h` y el estado de `kea-dhcp4-server`, leer la batería de portátiles Windows con `psutil/WMI` y comprar una sonda física ESP32 conectada a un broker `Mosquitto MQTT` en Ubuntu.
-3. **Revisión básica de vídeo con la cámara del dron (`OpenCV`):** Usar `OpenCV` en Python para analizar fotos de la cámara del dron y detectar zonas secas en un olivar o luces rojas de fallo en un armario de servidores.
+3. **Análisis automático sobre la captura de vídeo `OpenCV` ya implementada:** Actualmente `tello_patio_demo.py` ya recibe el vídeo `H.264` por `UDP 11111` con `OpenCV` y guarda 4 fotografías reales en el informe PDF; el siguiente paso sería aplicar algoritmos de visión artificial sobre esas capturas para detectar zonas secas en un olivar o luces rojas de fallo en un armario de servidores.
 4. **Panel web local (Flask o FastAPI):** Aprovechar la `VM-2` reservada (`192.168.1.11`) para montar una web interna donde consultar las gráficas, revisar los archivos de `queue` y descargar los PDFs desde el navegador.
 5. **Integración con Odoo:** En mi trabajo diario uso **Odoo** para presupuestos y facturas. Conectar el diccionario de stock con la API de Odoo permitiría crear un borrador de presupuesto automático cada vez que un informe marque una pieza como `SOLICITADO A PROVEEDOR MAYORISTA`.
 
@@ -790,7 +829,8 @@ Comprobar estos problemas reales y buscarles una solución práctica me sirve di
 - I.E.S. Virgen del Carmen, Departamento de Informática. (2026). *Índice Proyecto Intermodular ASIR y Markdown explicado desde cero (v3)* [Material docente interno].
 - Matplotlib Development Team. (s.f.). *Matplotlib Documentation*. Consultado el 17 de diciembre de 2026, de [https://matplotlib.org/stable/index.html](https://matplotlib.org/stable/index.html)
 - Microsoft Learn. (s.f.). *Documentación técnica de Windows Server, Hyper-V y PowerShell (NetSecurity y ScheduledTasks)*. Consultado el 17 de diciembre de 2026, de [https://learn.microsoft.com/es-es/](https://learn.microsoft.com/es-es/)
-- PyFPDF. (s.f.). *PyFPDF Documentation*. Consultado el 17 de diciembre de 2026, de [https://pyfpdf.readthedocs.io/](https://pyfpdf.readthedocs.io/)
+- OpenCV Team. (s.f.). *OpenCV-Python Documentation: VideoCapture y procesamiento de imágenes*. Consultado el 23 de diciembre de 2026, de [https://docs.opencv.org/](https://docs.opencv.org/)
+- PyFPDF / fpdf2. (s.f.). *FPDF / fpdf2 Documentation*. Consultado el 23 de diciembre de 2026, de [https://py-pdf.github.io/fpdf2/](https://py-pdf.github.io/fpdf2/)
 - Python Software Foundation. (s.f.). *Python 3 Standard Library Documentation*. Consultado el 17 de diciembre de 2026, de [https://docs.python.org/3/](https://docs.python.org/3/)
 - Ryze Tech / DJI. (2020). *Tello SDK 2.0 User Guide*. Consultado el 17 de diciembre de 2026, de [https://www.ryzerobotics.com/tello/downloads](https://www.ryzerobotics.com/tello/downloads)
 

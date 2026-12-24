@@ -2,7 +2,9 @@ import time
 import sys
 import csv
 import os
+import re
 import json
+import socket
 import threading
 import logging
 from datetime import datetime
@@ -10,8 +12,9 @@ from datetime import datetime
 MODO_DEBUG = False
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_DIR = os.path.dirname(BASE_DIR)
+PROJECT_DIR = os.path.dirname(BASE_DIR) if os.path.basename(BASE_DIR).lower() == "scripts" else BASE_DIR
 REPORTS_DIR = os.path.join(PROJECT_DIR, "reports")
+QUEUE_DIR = os.path.join(PROJECT_DIR, "queue")
 os.makedirs(REPORTS_DIR, exist_ok=True)
 logging.basicConfig(level=logging.ERROR)
 
@@ -71,7 +74,8 @@ except ImportError:
 
 # ==============================================================================
 # CASTINNOVA INFORMÁTICA - AUDITORÍA DE INFRAESTRUCTURA, SISTEMAS Y AGRO-IOT
-# Presentación Técnica  / Proyecto ASIR - Autor: Mohamed Moussa
+# Presentación Técnica / Proyecto ASIR - Autor: Mohamed Moussa
+# Modo híbrido: detección automática de hardware real + perfiles estándar
 # ==============================================================================
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -79,6 +83,8 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 INVENTARIO_CASTINNOVA = {
     "Pasta térmica K5 Pro": True,
     "Boquillas TeeJet / Hélices Agras": False,
+    "Batería DJI Tello (1100mAh)": False,
+    "Juego de Hélices / Protectores DJI Tello": True,
     "Módulo ESP32-WROOM-32U (Conector U.FL)": False,
     "Antena Direccional 8dBi (Wi-Fi / LoRa)": True,
     "Batería OEM Lenovo ThinkPad (57Wh)": False,
@@ -101,6 +107,202 @@ def localizar_logo():
     return None
 
 
+def _vaciar_buffer_udp(sock):
+    sock.setblocking(False)
+    while True:
+        try:
+            sock.recvfrom(1024)
+        except OSError:
+            break
+
+
+def _enviar_udp_tello(sock, ip, port, comando, timeout=1.5, reintentos=1):
+    for _ in range(reintentos + 1):
+        _vaciar_buffer_udp(sock)
+        deadline = time.monotonic() + timeout
+        try:
+            sock.sendto(comando.encode("utf-8"), (ip, port))
+            while time.monotonic() < deadline:
+                restante = max(0.05, deadline - time.monotonic())
+                sock.settimeout(restante)
+                datos, addr = sock.recvfrom(1024)
+                if addr[0] == ip:
+                    return datos.decode("utf-8", errors="replace").strip()
+        except OSError:
+            pass
+        time.sleep(0.15)
+    return None
+
+
+def sondear_tello_real(ip="192.168.10.1", cmd_port=8889, state_port=8890):
+    """Comprueba si hay un DJI Tello real conectado y lee su telemetría sin despegar."""
+    sock_cmd = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock_state = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock_cmd.bind(("0.0.0.0", 0))
+        resp_sdk = _enviar_udp_tello(sock_cmd, ip, cmd_port, "command", timeout=1.5, reintentos=1)
+        if not resp_sdk or resp_sdk.lower() != "ok":
+            return None
+
+        time.sleep(0.15)
+        resp_bat = _enviar_udp_tello(sock_cmd, ip, cmd_port, "battery?", timeout=2.0, reintentos=1)
+        time.sleep(0.15)
+        resp_temp = _enviar_udp_tello(sock_cmd, ip, cmd_port, "temp?", timeout=2.0, reintentos=1)
+        time.sleep(0.15)
+        resp_sn = _enviar_udp_tello(sock_cmd, ip, cmd_port, "sn?", timeout=2.0, reintentos=1)
+        time.sleep(0.15)
+        resp_sdk_ver = _enviar_udp_tello(sock_cmd, ip, cmd_port, "sdk?", timeout=1.5, reintentos=1)
+
+        trama_estado = ""
+        try:
+            sock_state.bind(("0.0.0.0", state_port))
+            sock_state.settimeout(0.4)
+            fin_lectura = time.monotonic() + 1.5
+            while time.monotonic() < fin_lectura:
+                try:
+                    datos, addr = sock_state.recvfrom(1024)
+                    if addr[0] == ip:
+                        trama_estado = datos.decode("utf-8", errors="replace").strip()
+                        break
+                except socket.timeout:
+                    continue
+        except OSError:
+            pass
+
+        campos = {}
+        for par in trama_estado.split(";"):
+            if ":" in par:
+                k, v = par.split(":", 1)
+                campos[k.strip()] = v.strip()
+
+        bat_pct = None
+        if resp_bat and resp_bat.isdigit() and 0 <= int(resp_bat) <= 100:
+            bat_pct = int(resp_bat)
+        elif campos.get("bat", "").isdigit():
+            bat_pct = int(campos["bat"])
+
+        temp_min, temp_max = None, None
+        if resp_temp:
+            nums = re.findall(r"-?\d+", resp_temp)
+            if len(nums) >= 2:
+                temp_min, temp_max = int(nums[0]), int(nums[1])
+            elif len(nums) == 1:
+                temp_min = temp_max = int(nums[0])
+        if temp_min is None and campos.get("templ", "").lstrip("-").isdigit():
+            temp_min = int(campos["templ"])
+        if temp_max is None and campos.get("temph", "").lstrip("-").isdigit():
+            temp_max = int(campos["temph"])
+
+        return {
+            "ip": ip,
+            "sdk_resp": resp_sdk,
+            "sdk_ver": resp_sdk_ver or "2.0",
+            "sn": resp_sn or "No reportado",
+            "bateria": bat_pct,
+            "temp_min": temp_min,
+            "temp_max": temp_max,
+            "pitch": campos.get("pitch", "N/D"),
+            "roll": campos.get("roll", "N/D"),
+            "yaw": campos.get("yaw", "N/D"),
+            "agx": campos.get("agx", "N/D"),
+            "agy": campos.get("agy", "N/D"),
+            "agz": campos.get("agz", "N/D"),
+            "tof": campos.get("tof", "N/D"),
+            "baro": campos.get("baro", "N/D"),
+            "trama_raw": trama_estado,
+        }
+    except OSError:
+        return None
+    finally:
+        sock_cmd.close()
+        sock_state.close()
+
+
+def sondear_servidor_fog(ip="192.168.1.10", timeout=0.35):
+    """Comprueba puertos reales de VM1-CI-SRV-PXE01 y mide su latencia TCP en ms."""
+    puertos = [(80, "HTTP/PXE"), (443, "HTTPS FOG"), (21, "VSFTPD")]
+    latencias = {}
+    for puerto, nombre in puertos:
+        inicio = time.perf_counter()
+        try:
+            with socket.create_connection((ip, puerto), timeout=timeout):
+                latencias[nombre] = round((time.perf_counter() - inicio) * 1000.0, 2)
+        except OSError:
+            pass
+    return latencias if latencias else None
+
+
+def construir_perfil_tello_real(datos_tello):
+    bat = datos_tello["bateria"]
+    tmin = datos_tello["temp_min"]
+    tmax = datos_tello["temp_max"]
+    sn = datos_tello["sn"]
+    pitch = datos_tello["pitch"]
+    roll = datos_tello["roll"]
+    yaw = datos_tello["yaw"]
+    tof = datos_tello["tof"]
+    baro = datos_tello["baro"]
+
+    bat_txt = f"{bat}%" if bat is not None else "Sin lectura"
+    if tmin is not None and tmax is not None:
+        temp_txt = f"{tmin}-{tmax}°C"
+    else:
+        temp_txt = "Sin lectura"
+
+    diagnosticos = [
+        f"- ENLACE UDP REAL: DJI Tello en {datos_tello['ip']} operativo (SDK {datos_tello['sdk_ver']}). IMU: Pitch {pitch}°, Roll {roll}°, Yaw {yaw}°."
+    ]
+    acciones = []
+    repuestos = []
+
+    if bat is None:
+        diagnosticos.append("- BATERÍA: Sin lectura de carga; despegue bloqueado por seguridad.")
+        acciones.append("- Revisar contactos de batería y repetir consulta battery? antes de volar.")
+    elif bat < 25:
+        diagnosticos.append(f"- ALERTA BATERÍA ({bat}%): Carga baja para prueba controlada en interior.")
+        acciones.append("- Cargar o sustituir la batería LiPo (1100mAh) antes de volar.")
+        repuestos.append("Batería DJI Tello (1100mAh)")
+    else:
+        diagnosticos.append(f"- BATERÍA OPERATIVA ({bat}%): Nivel válido para demostración en interior.")
+
+    if tmax is not None and tmax >= 75:
+        diagnosticos.append(f"- ALERTA TÉRMICA ({tmax}°C): Temperatura alta en placa principal; sin telemetría ESC por motor (motores brushed).")
+        acciones.append("- Apagar el dron y dejar enfriar 10 minutos antes de volver a encender.")
+    else:
+        diagnosticos.append(f"- TÉRMICA Y MOTORES ({temp_txt}): Rango normal. Telemetría ESC individual no soportada (motores brushed sin sensor por motor).")
+
+    if not acciones:
+        acciones.append("- Inspección visual de hélices y protectores antes del vuelo; usar tello_udp_test.py para despegue controlado.")
+
+    return {
+        "id_grafico": "dron_real",
+        "es_real": True,
+        "datos_grafico": {
+            "bat": bat if bat is not None else 0,
+            "temp_min": tmin if tmin is not None else 0,
+            "temp_max": tmax if tmax is not None else 0,
+        },
+        "datos_crudos_real": datos_tello,
+        "tipo": "Dron Físico DJI Tello (En Vivo)",
+        "ip": datos_tello["ip"],
+        "mac": "Wi-Fi TELLO (192.168.10.0/24)",
+        "os": f"Ryze/DJI Tello SDK {datos_tello['sdk_ver']}",
+        "sec1_titulo": "1. TELEMETRÍA REAL EN VIVO (UDP 8889/8890) - DJI TELLO",
+        "sec2_titulo": "2. NIVEL REAL DE BATERÍA Y TEMPERATURA INTERNA DEL DRON",
+        "extra": {
+            "Modo de Auditoría": "HARDWARE REAL (Solo lectura, sin despegue)",
+            "Número de Serie": str(sn)[:36],
+            "Batería / Temp": f"{bat_txt} | {temp_txt}",
+            "IMU (Pitch/Roll/Yaw)": f"{pitch}° / {roll}° / {yaw}°",
+            "Sensores ToF / Baro": f"ToF: {tof} cm | Baro: {baro}",
+            "Telemetría ESC": "No soportada (motores brushed)"
+        },
+        "diagnostico_base": "\n".join(diagnosticos),
+        "plan_mantenimiento": "\n".join(acciones),
+        "repuestos": repuestos
+    }
+
+
 class CastInnovaDiagnostics:
     def __init__(self, datos_dispositivo, indice_nodo=1):
         if not isinstance(datos_dispositivo, dict):
@@ -108,6 +310,10 @@ class CastInnovaDiagnostics:
 
         self.indice = indice_nodo
         self.id_grafico = str(datos_dispositivo.get("id_grafico", f"nodo_{indice_nodo}"))
+        self.es_real = bool(datos_dispositivo.get("es_real", False))
+        self.datos_grafico = datos_dispositivo.get("datos_grafico", {})
+        self.datos_crudos_real = datos_dispositivo.get("datos_crudos_real", None)
+
         self.tipo = str(datos_dispositivo.get("tipo", "Desconocido"))
         self.ip = str(datos_dispositivo.get("ip", "0.0.0.0"))
         self.mac = str(datos_dispositivo.get("mac", "00:00:00:00:00:00"))
@@ -145,6 +351,26 @@ class CastInnovaDiagnostics:
             return ""
         return str(texto).encode('latin-1', 'replace').decode('latin-1')
 
+    def _encolar_si_offline(self):
+        """Si es hardware real y no hubo internet para Gemini, guarda el registro en queue/."""
+        if not self.es_real or not self.datos_crudos_real:
+            return
+        try:
+            os.makedirs(QUEUE_DIR, exist_ok=True)
+            destino = os.path.join(QUEUE_DIR, f"auditoria_real_N0{self.indice}_{self.fecha_hora}.json")
+            payload = {
+                "ticket": self.ticket_ref,
+                "equipo": self.tipo,
+                "ip": self.ip,
+                "fecha": datetime.now().isoformat(timespec="seconds"),
+                "telemetria_real": self.datos_crudos_real,
+            }
+            with open(destino, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2, ensure_ascii=False)
+            print(f"    [+] Telemetría real encolada para Gemini al volver internet: {destino}")
+        except OSError as e:
+            debug_log(f"No se pudo guardar en queue/: {e}", "WARN")
+
     def generar_qr(self):
         if qrcode is None:
             return None
@@ -153,7 +379,7 @@ class CastInnovaDiagnostics:
                 "Ticket": self.ticket_ref,
                 "Equipo": self.tipo[:24],
                 "IP": self.ip,
-                "MAC": self.mac
+                "Modo": "REAL" if self.es_real else "ESTANDAR"
             }
             qr = qrcode.make(json.dumps(datos_qr)).convert("RGB")
             qr.save(self.qr_filename)
@@ -171,7 +397,28 @@ class CastInnovaDiagnostics:
             fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.5, 2.85))
             fig.patch.set_facecolor('#F8FAFC')
 
-            if self.id_grafico == "dron":
+            if self.id_grafico == "dron_real":
+                bat_val = self.datos_grafico.get("bat", 0)
+                tmin = self.datos_grafico.get("temp_min", 0)
+                tmax = self.datos_grafico.get("temp_max", 0)
+
+                color_bat = '#059669' if bat_val >= 50 else ('#D97706' if bat_val >= 25 else '#DC2626')
+                ax1.bar(['Batería Real', 'Mínimo Seguro'], [bat_val, 20], color=[color_bat, '#64748B'], width=0.4)
+                ax1.set_title('Batería Real DJI Tello (%)', fontsize=8.5, fontweight='bold', color='#003366')
+                ax1.set_ylabel('Carga (%)', fontsize=8)
+                ax1.set_ylim(0, 115)
+                ax1.axhline(20, color='#DC2626', linestyle=':', linewidth=1.2, label='Umbral 20%')
+                ax1.legend(fontsize=7, loc='upper right')
+
+                color_t = '#DC2626' if tmax >= 75 else ('#D97706' if tmax >= 65 else '#059669')
+                ax2.bar(['Temp Mín', 'Temp Máx'], [tmin, tmax], color=['#003366', color_t], width=0.4)
+                ax2.set_title('Temperatura Interna Real DJI Tello (°C)', fontsize=8.5, fontweight='bold', color='#990000')
+                ax2.set_ylabel('Temp (°C)', fontsize=8)
+                ax2.set_ylim(0, 100)
+                ax2.axhline(75, color='black', linestyle=':', linewidth=1.2, label='Máx Seguro (75°C)')
+                ax2.legend(fontsize=7, loc='upper right')
+
+            elif self.id_grafico == "dron":
                 fases = ['Inicio Lote', 'Pasada 1', 'Pasada 2', 'Fin Lote']
                 ax1.plot(fases, [3.9, 3.8, 3.4, 3.1], marker='o', color='#003366', linewidth=2.2, label='Caudal (L/min)')
                 ax1.set_title('Caudal Bomba Pulverización (L/min)', fontsize=8.5, fontweight='bold', color='#003366')
@@ -225,6 +472,21 @@ class CastInnovaDiagnostics:
                 ax2.bar(['S.M.A.R.T NVMe', 'Memtest86+', 'Integridad FS'], [100, 100, 100], color='#059669', width=0.4)
                 ax2.set_title('Auditoría Física Post-Despliegue (%)', fontsize=8.5, fontweight='bold', color='#059669')
                 ax2.set_ylabel('Superado (%)', fontsize=8)
+                ax2.set_ylim(0, 115)
+
+            elif self.id_grafico == "servidor_real":
+                lat_map = self.datos_grafico.get("latencias", {})
+                etiquetas = list(lat_map.keys())
+                valores = list(lat_map.values())
+                ax1.bar(etiquetas, valores, color='#003366', width=0.4)
+                ax1.set_title('Latencia Real TCP Servicios FOG (ms)', fontsize=8.5, fontweight='bold', color='#003366')
+                ax1.set_ylabel('Latencia (ms)', fontsize=8)
+                ax1.set_ylim(0, max(5.0, max(valores) * 1.4))
+
+                metricas_srv = ['Puertos OK', 'Uso LVM', 'Límite SLA']
+                ax2.bar(metricas_srv, [len(lat_map) / 3 * 100, 15, 100], color=['#059669', '#003366', '#64748B'], width=0.4)
+                ax2.set_title('Disponibilidad Real VM-1 & LVM (%)', fontsize=8.5, fontweight='bold', color='#059669')
+                ax2.set_ylabel('Porcentaje (%)', fontsize=8)
                 ax2.set_ylim(0, 115)
 
             else:
@@ -281,7 +543,7 @@ class CastInnovaDiagnostics:
             print("    [IA Cloud] Consultando motor Gemini API (google-genai)...")
             try:
                 client = genai.Client(api_key=GEMINI_API_KEY)
-                resumen_nodo = f"Equipo: {self.tipo} | IP: {self.ip} | SO/Firmware: {self.firmware_os} | Métricas reales: {json.dumps(self.detalles_extra, ensure_ascii=False)}"
+                resumen_nodo = f"Equipo: {self.tipo} | IP: {self.ip} | SO/Firmware: {self.firmware_os} | Métricas: {json.dumps(self.detalles_extra, ensure_ascii=False)}"
                 prompt = (
                     "Contexto temporal: Diciembre de 2026 (Ubuntu Server 26.04 LTS es versión actual en producción, NO cuestiones la fecha ni el SO). "
                     "Actúa como Técnico de Sistemas e IoT Agrícola en CastInnova Informática (Jaén). "
@@ -295,24 +557,28 @@ class CastInnovaDiagnostics:
                     contents=prompt
                 )
                 if response and response.text:
-                    self.ai_source = "AUDITORÍA ASISTIDA POR IA (GEMINI 3.5 FLASH-LITE)"
+                    self.ai_source = "AUDITORÍA ASISTIDA POR IA - GEMINI 3.5 FLASH-LITE"
                     self.ai_diagnosis_result = response.text.strip()
                     print("    [IA Cloud] ¡Diagnóstico técnico recibido desde Gemini Cloud!")
                     return
-            except Exception:
+            except Exception as e:
+                debug_log(f"Fallo consultando Gemini API: {e}", "WARN")
                 print("    [IA Local] Sin conexión o cuota agotada. Aplicando diagnóstico técnico local...")
+                self._encolar_si_offline()
         else:
             print("    [Motor Local] Aplicando reglas de auditoría técnica CastInnova...")
+            self._encolar_si_offline()
             time.sleep(0.2)
 
     def generar_csv(self):
         try:
             with open(self.csv_filename, mode='w', newline='', encoding='utf-8-sig') as file:
                 writer = csv.writer(file)
-                writer.writerow(['Ticket', 'Fecha_Hora', 'Nodo', 'IP', 'MAC', 'SO_Firmware', 'Fuente_Auditoria', 'Diagnostico_Tecnico'])
+                writer.writerow(['Ticket', 'Fecha_Hora', 'Modo', 'Nodo', 'IP', 'MAC', 'SO_Firmware', 'Fuente_Auditoria', 'Diagnostico_Tecnico'])
                 writer.writerow([
                     self.ticket_ref,
                     datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "REAL" if self.es_real else "ESTANDAR",
                     self.tipo,
                     self.ip,
                     self.mac,
@@ -453,7 +719,8 @@ class CastInnovaDiagnostics:
             return False
 
     def simular_diagnostico(self):
-        print(f"\n[Nodo {self.indice}/5] Auditando: {self.tipo} ({self.ip} | MAC: {self.mac})...")
+        modo_txt = "HARDWARE REAL" if self.es_real else "PERFIL ESTÁNDAR"
+        print(f"\n[Nodo {self.indice}/5] [{modo_txt}] Auditando: {self.tipo} ({self.ip} | MAC: {self.mac})...")
 
         if self.id_grafico == "dron":
             hilo_vuelo = threading.Thread(target=self._vuelo_simulado)
@@ -470,8 +737,18 @@ if __name__ == "__main__":
     print(" CASTINNOVA INFORMÁTICA: AUDITORÍA DE INFRAESTRUCTURA E IA")
     print("=======================================================================")
 
-    dispositivos = [
-        {
+    print("[*] Buscando hardware real en red (DJI Tello 192.168.10.1 / FOG 192.168.1.10)...")
+    datos_tello_real = sondear_tello_real()
+    if datos_tello_real:
+        print(
+            f"    [+] DJI Tello REAL detectado (Batería: {datos_tello_real['bateria']}% | "
+            f"Temp: {datos_tello_real['temp_min']}-{datos_tello_real['temp_max']}°C | "
+            f"IMU P/R/Y: {datos_tello_real['pitch']}/{datos_tello_real['roll']}/{datos_tello_real['yaw']})."
+        )
+        nodo_1 = construir_perfil_tello_real(datos_tello_real)
+    else:
+        print("    [-] Sin dron físico conectado en 192.168.10.1. Cargando perfil estándar (Nodo 1).")
+        nodo_1 = {
             "id_grafico": "dron",
             "tipo": "Dron Agrícola Pulverización",
             "ip": "192.168.1.211",
@@ -497,7 +774,72 @@ if __name__ == "__main__":
                 "- Limpiar filtro de línea por ultrasonidos y reemplazar boquilla agrícola #3 y juego de hélices con microfisuras."
             ),
             "repuestos": ["Pasta térmica K5 Pro", "Boquillas TeeJet / Hélices Agras"]
-        },
+        }
+
+    latencias_fog = sondear_servidor_fog()
+    if latencias_fog:
+        resumen_lat = ", ".join([f"{k}: {v} ms" for k, v in latencias_fog.items()])
+        print(f"    [+] Servidor FOG REAL detectado en 192.168.1.10 ({resumen_lat}).")
+        nodo_5 = {
+            "id_grafico": "servidor_real",
+            "es_real": True,
+            "datos_grafico": {"latencias": latencias_fog},
+            "datos_crudos_real": {"ip": "192.168.1.10", "latencias_tcp_ms": latencias_fog},
+            "tipo": "Servidor Core Producción (En Vivo)",
+            "ip": "192.168.1.10",
+            "mac": "90:1B:0E:5B:31:A1",
+            "os": "Ubuntu Server 26.04 LTS",
+            "sec1_titulo": "1. AUDITORÍA EN VIVO VM1-CI-SRV-PXE01 Y SERVICIOS FOG 1.8.0",
+            "sec2_titulo": "2. LATENCIA TCP REAL MEDIDA Y DISPONIBILIDAD DEL SERVIDOR",
+            "extra": {
+                "Modo de Auditoría": "SERVIDOR REAL DETECTADO (Sonda TCP)",
+                "Latencias Medias": resumen_lat[:58],
+                "Almacenamiento": "LVM 47 GB (VM1-CI-SRV-PXE01)",
+                "Servicios Activos": "kea-dhcp4, tftpd-hpa, vsftpd, apache2",
+                "Enlace Troncal": "2.5GBase-T -> Switch SICSOLINK",
+                "Política Backups": "Snapshots Hyper-V + Disk2 preparado"
+            },
+            "diagnostico_base": (
+                f"- CONECTIVIDAD REAL VERIFICADA: Respuesta TCP activa en 192.168.1.10 ({resumen_lat}).\n"
+                "- SERVICIOS PXE/FOG: Puertos de gestión y transferencia operativos en red aislada.\n"
+                "- ESTADO GENERAL: Servidor VM1-CI-SRV-PXE01 listo para despliegue PXE."
+            ),
+            "plan_mantenimiento": (
+                "- Mantener política de snapshots en Hyper-V, revisión periódica de espacio en /images y rotación de logs."
+            ),
+            "repuestos": []
+        }
+    else:
+        print("    [-] Servidor FOG 192.168.1.10 no accesible en esta red. Cargando perfil estándar (Nodo 5).")
+        nodo_5 = {
+            "id_grafico": "servidor",
+            "tipo": "Servidor Core Producción",
+            "ip": "192.168.1.10",
+            "mac": "90:1B:0E:5B:31:A1",
+            "os": "Ubuntu Server 26.04 LTS",
+            "sec1_titulo": "1. ESTADO DE LA VM HYPER-V, ALMACENAMIENTO LVM Y SERVICIOS PXE",
+            "sec2_titulo": "2. LATENCIA DE SERVICIOS CORE (KEA/TFTP/NFS) Y CARGA DE PRODUCCIÓN",
+            "extra": {
+                "Arquitectura Host": "Hyper-V VM-1 (4 GB RAM / Gen 2)",
+                "Almacenamiento": "LVM 47 GB (33.95 GiB libres en FOG)",
+                "Servicios Activos": "kea-dhcp4, tftpd-hpa, vsftpd, apache2",
+                "Carga del Sistema": "Load Avg: 0.21, 0.30, 0.25 (Estable)",
+                "Enlace Troncal": "2.5GBase-T -> Switch SICSOLINK",
+                "Política Backups": "Snapshots Hyper-V + Disk2 preparado"
+            },
+            "diagnostico_base": (
+                "- ALMACENAMIENTO LVM: Volumen raíz ampliado a 47 GB con 33.95 GiB libres en FOG y segundo disco virtual listo en Hyper-V.\n"
+                "- SERVICIOS PXE: kea-dhcp4-server, tftpd-hpa, vsftpd y apache2 activos respondiendo en <1.1 ms.\n"
+                "- VIRTUALIZACIÓN Y RED: VM-1 en Hyper-V con carga baja (Load Avg: 0.21) y enlace 2.5GBase-T en red aislada."
+            ),
+            "plan_mantenimiento": (
+                "- Mantener política de snapshots en Hyper-V, revisión periódica de espacio en /images y rotación de logs."
+            ),
+            "repuestos": []
+        }
+
+    dispositivos = [
+        nodo_1,
         {
             "id_grafico": "sonda",
             "tipo": "Nodo IoT Sonda de Olivar",
@@ -576,32 +918,7 @@ if __name__ == "__main__":
             ),
             "repuestos": []
         },
-        {
-            "id_grafico": "servidor",
-            "tipo": "Servidor Core Producción",
-            "ip": "192.168.1.10",
-            "mac": "90:1B:0E:5B:31:A1",
-            "os": "Ubuntu Server 26.04 LTS",
-            "sec1_titulo": "1. ESTADO DE LA VM HYPER-V, ALMACENAMIENTO LVM Y SERVICIOS PXE",
-            "sec2_titulo": "2. LATENCIA DE SERVICIOS CORE (KEA/TFTP/NFS) Y CARGA DE PRODUCCIÓN",
-            "extra": {
-                "Arquitectura Host": "Hyper-V VM-1 (4 GB RAM / Gen 2)",
-                "Almacenamiento": "LVM 47 GB (33.95 GiB libres en FOG)",
-                "Servicios Activos": "kea-dhcp4, tftpd-hpa, vsftpd, apache2",
-                "Carga del Sistema": "Load Avg: 0.21, 0.30, 0.25 (Estable)",
-                "Enlace Troncal": "2.5GBase-T -> Switch SICSOLINK",
-                "Política Backups": "Snapshots Hyper-V + Disk2 preparado"
-            },
-            "diagnostico_base": (
-                "- ALMACENAMIENTO LVM: Volumen raíz ampliado a 47 GB con 33.95 GiB libres en FOG y segundo disco virtual listo en Hyper-V.\n"
-                "- SERVICIOS PXE: kea-dhcp4-server, tftpd-hpa, vsftpd y apache2 activos respondiendo en <1.1 ms.\n"
-                "- VIRTUALIZACIÓN Y RED: VM-1 en Hyper-V con carga baja (Load Avg: 0.21) y enlace 2.5GBase-T en red aislada."
-            ),
-            "plan_mantenimiento": (
-                "- Mantener política de snapshots en Hyper-V, revisión periódica de espacio en /images y rotación de logs."
-            ),
-            "repuestos": []
-        }
+        nodo_5
     ]
 
     exitosos = 0

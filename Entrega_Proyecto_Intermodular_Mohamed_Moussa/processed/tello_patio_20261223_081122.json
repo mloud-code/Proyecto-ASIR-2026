@@ -1,0 +1,104 @@
+{
+  "tipo_prueba": "demo_patio_360",
+  "ip_dron": "192.168.10.1",
+  "duracion_vuelo_seg": 24.0,
+  "bateria_inicial_pct": 58,
+  "bateria_final_pct": 43,
+  "temp_inicial_raw": "52~55C",
+  "temp_final_raw": "62~63C",
+  "altura_tof_cm": "10",
+  "alturas_por_cara": [
+    {
+      "cara": 1,
+      "tof_cm": "159"
+    },
+    {
+      "cara": 2,
+      "tof_cm": "157"
+    },
+    {
+      "cara": 3,
+      "tof_cm": "163"
+    },
+    {
+      "cara": 4,
+      "tof_cm": "158"
+    }
+  ],
+  "camara": {
+    "stream_activo": true,
+    "frames_recibidos": 975,
+    "opencv_instalado": true,
+    "vps_inferior_sdk": "no_disponible"
+  },
+  "telemetria_inicial": "pitch:1;roll:0;yaw:0;vgx:0;vgy:0;vgz:0;templ:52;temph:55;tof:10;h:0;bat:58;baro:420.20;time:0;agx:19.00;agy:0.00;agz:-997.00;",
+  "telemetria_final": "pitch:0;roll:6;yaw:-94;vgx:0;vgy:0;vgz:0;templ:62;temph:63;tof:10;h:0;bat:43;baro:419.90;time:30;agx:13.00;agy:-142.00;agz:-987.00;",
+  "fotos_capturadas": [
+    "c:\\Users\\mloud\\Desktop\\Risala_Al_Mansoura\\Entrega_Proyecto_Intermodular_Mohamed_Moussa\\reports\\patio_demo\\sesion_20261223_081045\\cara_1_0deg.jpg",
+    "c:\\Users\\mloud\\Desktop\\Risala_Al_Mansoura\\Entrega_Proyecto_Intermodular_Mohamed_Moussa\\reports\\patio_demo\\sesion_20261223_081045\\cara_2_90deg.jpg",
+    "c:\\Users\\mloud\\Desktop\\Risala_Al_Mansoura\\Entrega_Proyecto_Intermodular_Mohamed_Moussa\\reports\\patio_demo\\sesion_20261223_081045\\cara_3_180deg.jpg",
+    "c:\\Users\\mloud\\Desktop\\Risala_Al_Mansoura\\Entrega_Proyecto_Intermodular_Mohamed_Moussa\\reports\\patio_demo\\sesion_20261223_081045\\cara_4_270deg.jpg"
+  ],
+  "eventos": [
+    {
+      "paso": "command",
+      "ok": true,
+      "ts": "2026-12-23T08:10:45"
+    },
+    {
+      "paso": "streamon",
+      "ok": true,
+      "ts": "2026-12-23T08:10:45"
+    },
+    {
+      "paso": "takeoff",
+      "ok": true,
+      "ts": "2026-12-23T08:10:57"
+    },
+    {
+      "paso": "up 80",
+      "ok": true,
+      "ts": "2026-12-23T08:11:02"
+    },
+    {
+      "paso": "foto_cara_1",
+      "ok": true,
+      "ts": "2026-12-23T08:11:04"
+    },
+    {
+      "paso": "cw 90 (cara 1)",
+      "ok": true,
+      "ts": "2026-12-23T08:11:06"
+    },
+    {
+      "paso": "foto_cara_2",
+      "ok": true,
+      "ts": "2026-12-23T08:11:08"
+    },
+    {
+      "paso": "cw 90 (cara 2)",
+      "ok": true,
+      "ts": "2026-12-23T08:11:10"
+    },
+    {
+      "paso": "foto_cara_3",
+      "ok": true,
+      "ts": "2026-12-23T08:11:12"
+    },
+    {
+      "paso": "cw 90 (cara 3)",
+      "ok": true,
+      "ts": "2026-12-23T08:11:14"
+    },
+    {
+      "paso": "foto_cara_4",
+      "ok": true,
+      "ts": "2026-12-23T08:11:16"
+    },
+    {
+      "paso": "land",
+      "ok": true,
+      "ts": "2026-12-23T08:11:21"
+    }
+  ]
+}

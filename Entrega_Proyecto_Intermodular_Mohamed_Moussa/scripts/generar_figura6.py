@@ -1,21 +1,44 @@
 ﻿import glob
 import os
-import fitz
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+import sys
+
+try:
+    import pymupdf as fitz
+except ImportError:
+    try:
+        import fitz
+    except ImportError:
+        print("[!] Falta 'pymupdf'. Instala con: pip install pymupdf")
+        sys.exit(1)
+
+try:
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+except ImportError:
+    print("[!] Falta 'pillow'. Instala con: pip install pillow")
+    sys.exit(1)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_DIR = os.path.dirname(BASE_DIR)
+PROJECT_DIR = os.path.dirname(BASE_DIR) if os.path.basename(BASE_DIR).lower() == "scripts" else BASE_DIR
 REPORTS_DIR = os.path.join(PROJECT_DIR, "reports")
 OUT_PATH = os.path.join(PROJECT_DIR, "docs_img", "Muestra_Informes_Auditoría_Diagnóstico.jpg")
 
-pdf1 = sorted(glob.glob(os.path.join(REPORTS_DIR, "CastInnova_Reporte_1_*.pdf")))[-1]
-pdf3 = sorted(glob.glob(os.path.join(REPORTS_DIR, "CastInnova_Reporte_3_*.pdf")))[-1]
+pdfs1 = sorted(glob.glob(os.path.join(REPORTS_DIR, "CastInnova_Reporte_1_*.pdf")))
+pdfs3 = sorted(glob.glob(os.path.join(REPORTS_DIR, "CastInnova_Reporte_3_*.pdf")))
+
+if not pdfs1 or not pdfs3:
+    print("[!] No hay informes en 'reports/'. Ejecuta primero: python scripts/tello_agri_system_VF.py")
+    sys.exit(1)
+
+pdf1 = pdfs1[-1]
+pdf3 = pdfs3[-1]
+
 
 def render_page(pdf_path, dpi=220):
     doc = fitz.open(pdf_path)
     pix = doc[0].get_pixmap(dpi=dpi, alpha=False)
     doc.close()
     return Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
 
 img1 = render_page(pdf1)
 img3 = render_page(pdf3)
@@ -28,6 +51,7 @@ canvas_w = pad_x * 2 + w * 2 + gap
 canvas_h = pad_top + h + pad_bottom
 canvas = Image.new("RGB", (canvas_w, canvas_h), (244, 246, 249))
 
+
 def paste_with_shadow(base, card, pos):
     shadow = Image.new("RGBA", (card.width + 40, card.height + 40), (0, 0, 0, 0))
     sdraw = ImageDraw.Draw(shadow)
@@ -37,6 +61,7 @@ def paste_with_shadow(base, card, pos):
     bordered = Image.new("RGB", (card.width + 4, card.height + 4), (203, 213, 225))
     bordered.paste(card, (2, 2))
     base.paste(bordered, (pos[0] - 2, pos[1] - 2))
+
 
 paste_with_shadow(canvas, img1, (pad_x, pad_top))
 paste_with_shadow(canvas, img3, (pad_x + w + gap, pad_top))
